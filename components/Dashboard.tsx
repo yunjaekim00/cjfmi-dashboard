@@ -26,8 +26,8 @@ const noSubscribe = () => () => {};
 export function Dashboard({ initial }: { initial: DashboardData }) {
   const requestedTab = useSyncExternalStore(noSubscribe, readRequestedTab, () => null);
   const [chosenTab, setTab] = useState<TabId | null>(null);
-  // 사용자가 누른 탭 > 주소로 지정한 탭 > 종합 지표
-  const tab: TabId = chosenTab ?? requestedTab ?? "overview";
+  // 사용자가 누른 탭 > 주소로 지정한 탭 > 국내 소비동향
+  const tab: TabId = chosenTab ?? requestedTab ?? "consumption";
   const { data, checkedAt, refreshing, error, refresh } = useLiveDashboard(initial);
   // 주간 모니터링은 탭을 처음 열 때 받아오고, 그 뒤로는 탭을 오가도 들고 있는다.
   const weekly = useWeeklyBrief(tab === "weekly");
@@ -70,12 +70,15 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           })}
         </nav>
 
-        <LiveStatus
-          checkedAt={checkedAt}
-          refreshing={refreshing}
-          error={error}
-          onRefresh={refresh}
-        />
+        {/* 자동 갱신 표시·새로고침은 시장지표(금융/외환시장)용 — 실물경제 탭의 브리핑은 바뀌지 않아 헷갈리므로 숨긴다 (사용자 지시, 2026-11-30) */}
+        {group === "real" ? null : (
+          <LiveStatus
+            checkedAt={checkedAt}
+            refreshing={refreshing}
+            error={error}
+            onRefresh={refresh}
+          />
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-b border-line">

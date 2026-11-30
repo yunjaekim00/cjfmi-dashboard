@@ -248,8 +248,11 @@ const SHAPE_GRAY = "7F7F7F";
 /** 사건 띠 — 테마 accent1(4F81BD)의 40% 밝은 색에 투명도 약 30% */
 const BAND_FILL = "95B3D7";
 const BAND_ALPHA = 30196;
-/** 사건 띠 너비 (차트 너비 대비) */
-const BAND_W = 0.012;
+/**
+ * 사건 띠 두께 — 차트마다 같은 길이(EMU, 약 0.76mm)로 고정한다. 차트 너비의 비율로 잡으면 차트마다 너비가 달라
+ * 띠 두께가 서로 달라진다 (사용자 지적, 2026-11-30: "bar 두께가 그래프마다 통일되어 있지 않다").
+ */
+const BAND_EMU = 27500;
 /** 사건 라벨이 띠 오른쪽에서 떨어진 거리·상자 크기 (S&P500 차트에서 잰 값) */
 const EVENT_GAP = 0.0562;
 const EVENT_BOX: [number, number, number, number] = [0.4058, 0.1853, 0.4214, 0];
@@ -435,10 +438,11 @@ function chartXml(
   const eventSerial = serial(market.event.date);
   if (market.event.date >= windowStart && market.event.date <= market.asOf && xMax > xMin) {
     const eventX = px + pw * ((eventSerial - xMin) / (xMax - xMin));
+    const BAND_W = BAND_EMU / ref.cx;
     shapes.push(bandShape([eventX - BAND_W / 2, ref.bandY[0], eventX + BAND_W / 2, ref.bandY[1]]));
     if (first) {
       // 보고서 자리(띠 오른쪽 위)가 기본. 지표 선이 지나가면 플롯 아래쪽 자리와 견주어 덜 겹치는 쪽에 둔다 (글 너비 ≈ 0.33, 높이 ≈ 0.17)
-      const x0 = Math.min(eventX + BAND_W / 2 + EVENT_GAP, 0.99 - EVENT_BOX[0]);
+      const x0 = Math.min(eventX + BAND_EMU / ref.cx / 2 + EVENT_GAP, 0.99 - EVENT_BOX[0]);
       const cost = (top: number) =>
         overlap([x0, x0 + 0.33], [top, top + 0.17]) +
         (labelRect && x0 < labelRect[2] && x0 + 0.33 > labelRect[0] && top < labelRect[3] && top + 0.17 > labelRect[1] ? 1000 : 0);
@@ -502,11 +506,52 @@ function chartXml(
  */
 export function buildReportCharts(market: WeeklyMarket): { chart: string; shapes: string }[] {
   const chartById = new Map(market.charts.map((chart) => [chart.id, chart]));
-  return CHART_SPECS.map((spec, index) => {
+  const built = CHART_SPECS.map((spec, index) => {
     const chart = chartById.get(spec.id) ?? ({ id: spec.id, points: [], latest: null, weekAgo: null, overrideDates: [] } as unknown as MarketChart);
-    const built = chartXml(spec, chart, market, index * 2, index);
-    return { chart: built.chart, shapes: built.shapes ?? userShapesXml([]) };
+    const one = chartXml(spec, chart, market, index * 2, index);
+    return { chart: one.chart, shapes: one.shapes ?? userShapesXml([]) };
   });
+  verifyEventBands(built, market);
+  return built;
+}
+
+/**
+ * 사건 띠 검증 — 보고서를 만들 때마다 돈다 (사용자 지시, 2026-11-30: 띠 두께가 차트마다 같은지, 위치가 사건 날짜에 맞는지 매번 확인).
+ * 만드는 쪽의 계산을 믿지 않고, 다 만들어진 차트 XML 을 다시 읽어 거꾸로 셈한다:
+ *   띠 가운데의 가로 위치 → (플롯 영역 · 날짜 축의 최소·최대) → 날짜. 이 날짜가 사건 날짜와 반나절 넘게 다르면 오류.
+ *   띠의 두께(차트 너비 × 가로 폭)가 차트마다 BAND_EMU 와 1% 넘게 다르면 오류.
+ * 어긋나면 틀린 보고서를 내보내지 않도록 오류를 던진다.
+ */
+export function verifyEventBands(built: { chart: string; shapes: string }[], market: WeeklyMarket): void {
+  const { windowStart } = marketWindow(market.asOf);
+  const expected = market.event.date >= windowStart && market.event.date <= market.asOf;
+  const problems: string[] = [];
+  built.forEach(({ chart, shapes }, index) => {
+    const title = CHART_SPECS[index]?.title ?? `차트 ${index + 1}`;
+    const band = /<cdr:relSizeAnchor>(?:(?!<\/cdr:relSizeAnchor>)[\s\S])*?name="직사각형"[\s\S]*?<\/cdr:relSizeAnchor>/.exec(shapes)?.[0];
+    if (!band) {
+      if (expected) problems.push(`${title}: 사건 띠가 없다`);
+      return;
+    }
+    const xs = [...band.matchAll(/<cdr:x>([^<]+)<\/cdr:x>/g)].map((m) => Number(m[1]));
+    const axis = /<c:dateAx>[\s\S]*?<\/c:dateAx>/.exec(chart)?.[0] ?? "";
+    const max = Number(/<c:max val="([^"]+)"/.exec(axis)?.[1]);
+    const min = Number(/<c:min val="([^"]+)"/.exec(axis)?.[1]);
+    const layout = /<c:plotArea><c:layout><c:manualLayout>([\s\S]*?)<\/c:manualLayout>/.exec(chart)?.[1] ?? "";
+    const px = Number(/<c:x val="([^"]+)"/.exec(layout)?.[1]);
+    const pw = Number(/<c:w val="([^"]+)"/.exec(layout)?.[1]);
+    if (xs.length !== 2 || ![max, min, px, pw].every(Number.isFinite) || max <= min || pw <= 0) {
+      problems.push(`${title}: 띠 위치를 다시 셈할 값을 차트에서 읽지 못했다`);
+      return;
+    }
+    const center = (xs[0] + xs[1]) / 2;
+    const markedSerial = min + ((center - px) / pw) * (max - min);
+    const offDays = markedSerial - serial(market.event.date);
+    if (Math.abs(offDays) > 0.5) problems.push(`${title}: 띠가 사건 날짜(${market.event.date})에서 ${offDays.toFixed(1)}일 벗어나 있다`);
+    const widthEmu = (xs[1] - xs[0]) * (CHART_REF[index] ?? CHART_REF[0]).cx;
+    if (Math.abs(widthEmu - BAND_EMU) > BAND_EMU * 0.01) problems.push(`${title}: 띠 두께 ${Math.round(widthEmu)} EMU (기준 ${BAND_EMU})`);
+  });
+  if (problems.length) throw new Error(`사건 띠 검증 실패 — ${problems.join(" / ")}`);
 }
 
 // ───────────────────────── 시트 ─────────────────────────

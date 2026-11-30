@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { ConsumptionBrief } from "@/components/ConsumptionBrief";
 import { MonthlyChart } from "@/components/MonthlyChart";
@@ -67,14 +67,19 @@ const isMonthlyOnly = (points: Point[]) => points.length > 1 && points.every((p)
 
 type Props = { state: ConsumptionState; onReload: () => void };
 
+const noSubscribe = () => () => {};
+function readRequestedView(): PeriodId | null {
+  const wanted = new URLSearchParams(window.location.search).get("view");
+  return PERIODS.find((item) => item.id === wanted)?.id ?? null;
+}
+
 export function ConsumptionPanel({ state, onReload }: Props) {
-  // 주소의 ?view=briefMonthly 처럼 처음 열 화면을 정할 수 있다 (링크 공유·화면 점검용). 없으면 주간 브리핑.
-  const [period, setPeriod] = useState<PeriodId>(() => {
-    // 처음 열면 주간 브리핑 (사용자 지시, 2026-11-30)
-    if (typeof window === "undefined") return "briefWeekly";
-    const wanted = new URLSearchParams(window.location.search).get("view");
-    return PERIODS.find((item) => item.id === wanted)?.id ?? "briefWeekly";
-  });
+  // 주소의 ?view=briefMonthly 처럼 처음 열 화면을 정할 수 있다 (링크 공유·화면 점검용). 없으면 주간 브리핑 (사용자 지시, 2026-11-30).
+  // 서버에는 주소가 없어 그때는 null — 하이드레이션 뒤 브라우저 값으로 바뀐다(Dashboard 의 ?tab 과 같은 방식).
+  // 소비동향이 첫 화면이 된 뒤로는 이 화면도 서버에서 그려지므로, useState 초기값에서 주소를 읽으면 서버·브라우저 화면이 어긋난다.
+  const requested = useSyncExternalStore(noSubscribe, readRequestedView, () => null);
+  const [chosen, setPeriod] = useState<PeriodId | null>(null);
+  const period: PeriodId = chosen ?? requested ?? "briefWeekly";
   const loaded = period === "weekly" || period === "monthly";
 
   return (

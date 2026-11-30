@@ -167,18 +167,6 @@ button {
   letter-spacing: 0.01em;
 }
 
-.cb-kicker::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cb-accent);
-  box-shadow:
-    9px 0 0 var(--cb-red),
-    18px 0 0 var(--cb-orange);
-  margin-right: 18px;
-}
-
 .cb-hero-title {
   margin-top: 10px;
   font-size: 30px;
@@ -304,6 +292,11 @@ button {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr) !important;
   }
 
+  /* 차트가 둘인 블록은 차트 자리를 넓힌다 */
+  .cb-block.cb-block-paired {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) !important;
+  }
+
   .cb-block-text {
     padding-right: 24px;
     border-right: 1.5px solid #d5deea;
@@ -399,6 +392,15 @@ button {
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: -0.01em;
+  color: var(--cb-ink);
+}
+
+/* 총평 아래 — 지표 등락 동향 한 줄 */
+.cb-summary-sub {
+  margin-top: 8px;
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.6;
   color: var(--cb-ink);
 }
 

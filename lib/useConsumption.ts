@@ -53,7 +53,16 @@ export function useConsumption(active: boolean) {
     void load(false);
   }, [active, load]);
 
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  // 화면이 내려갈 때 요청을 끊는다. 끊은 요청은 결과를 남기지 않으므로 "이미 받기 시작했다"는 표시도 함께 지운다 —
+  // 안 지우면 다시 올라왔을 때 새로 받지 않아 "받아오는 중"에서 멈춘다. 소비동향이 첫 화면이 된 뒤(2026-11-30) 개발 서버에서
+  // 실제로 그랬다: React 가 개발 모드에서 화면을 한 번 내렸다 다시 올리는데, 그때 첫 요청이 끊기고 다시 받지 않았다.
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort();
+      startedRef.current = false;
+    },
+    []
+  );
 
   const reload = useCallback(() => void load(true), [load]);
 

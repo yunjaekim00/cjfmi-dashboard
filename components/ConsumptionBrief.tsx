@@ -92,6 +92,10 @@ const BAR = "#d3dbe6";
 const BAR_LAST = "#006ecd";
 const AXIS = "#9ca3af";
 const LINE_COLORS = ["#f08300", "#ef151e", "#6b7280"];
+/** 주인공이 아닌 선 — 주간 브리핑에서 카드 지표와 견주는 지표 */
+const MUTED_LINE = "#8a94a3";
+/** 주인공 막대 — 연회색 대신 옅은 파랑(최근 값은 그대로 진한 파랑) */
+const MAIN_BAR = "#a5cdf0";
 
 const TONE_COLOR: Record<BriefTone, string> = {
   up: "var(--up)",
@@ -501,6 +505,11 @@ function KeyMessage({ view }: { view: BriefView }) {
       <p className="cb-summary-headline">
         <Parens text={view.headline} />
       </p>
+      {view.subHeadline ? (
+        <p className="cb-summary-sub">
+          <Parens text={view.subHeadline} />
+        </p>
+      ) : null}
       <ul className="cb-summary-list">
         {view.bullets.map((bullet, index) => (
           <li key={index} className="cb-summary-item">
@@ -675,10 +684,16 @@ function SectionBlock({
 
 /** 세부 블록 — 왼쪽에 수치와 개조식 해석, 오른쪽에 차트 (사용자 지시, 2026-11-30) */
 function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
+  // 차트가 둘이면 글 폭을 줄이고 차트 자리를 넓힌다 (사용자 지시, 2026-11-30)
+  const paired = (block.charts?.length ?? 0) > 1;
   return (
     <div
       id={anchor}
-      className="cb-anchor cb-block grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
+      className={`cb-anchor cb-block grid grid-cols-1 gap-x-6 gap-y-3 ${
+        paired
+          ? "cb-block-paired lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
+          : "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
+      }`}
     >
       <div className="cb-block-text">
         <h4 className="cb-bold text-[16.5px]">
@@ -814,8 +829,31 @@ function ComboChart({
   const axisEvery = Math.max(1, Math.ceil(30 / slot));
   const valueEvery = compact ? Infinity : Math.max(1, Math.ceil(27 / slot));
 
+  // 선으로 그릴 계열 — allLines 면 주 지표도 선(파랑 실선)으로 그린다
+  const allLines = chart.allLines === true;
+  // highlight(주인공 계열)가 있으면 그 계열만 진한 색·굵은 선, 나머지 선은 회색 — 모두 선일 때는 주인공이 파랑
+  const highlight = chart.highlight?.length ? new Set(chart.highlight) : null;
+  const isMain = (label: string) => highlight?.has(label) ?? false;
+  const lineSeries = [
+    ...(allLines
+      ? [{ label: chart.bar.label, values: chart.bar.values, color: highlight && !isMain(chart.bar.label) ? MUTED_LINE : BAR_LAST, dash: undefined as string | undefined, width: highlight && !isMain(chart.bar.label) ? 1.5 : 2.2 }]
+      : []),
+    ...chart.lines.map((line, index) => {
+      const main = isMain(line.label);
+      return {
+        label: line.label,
+        values: line.values,
+        color: highlight ? (main ? (allLines ? BAR_LAST : LINE_COLORS[index % LINE_COLORS.length]) : MUTED_LINE) : LINE_COLORS[index % LINE_COLORS.length],
+        dash: !allLines && index ? "4 2" : undefined,
+        width: highlight && main ? 2.2 : 1.5,
+      };
+    }),
+  ];
+  // allLines: 주 지표(공식 통계)가 끝난 달 뒤로 이어지는 선은 점선 — 공식 통계가 아직 없는 달임을 알린다
+  const dashedFrom = allLines && lastBar >= 0 ? lastBar : Infinity;
+
   // 선 끝 라벨 — 오른쪽 여백에 모아 세로로 서로 떨어뜨린다
-  const lineEnds = chart.lines
+  const lineEnds = lineSeries
     .map((line, lineIndex) => {
       const index = line.values.reduce<number>(
         (acc, value, i) => (value === null ? acc : i),
@@ -849,20 +887,27 @@ function ComboChart({
 
   return (
     <figure>
+      {chart.title ? (
+        <p className="cb-bold mb-1 text-[12.5px]" style={{ color: ACCENT }}>
+          {chart.title}
+        </p>
+      ) : null}
       <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] text-ink-2">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-1">
-            <span
-              className="inline-block h-2.5 w-2.5"
-              style={{ background: BAR_LAST }}
-            />
-            {chart.bar.label}
-          </span>
-          {chart.lines.map((line, index) => (
+          {allLines ? null : (
+            <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-2.5 w-2.5"
+                style={{ background: BAR_LAST }}
+              />
+              {chart.bar.label}
+            </span>
+          )}
+          {lineSeries.map((line) => (
             <span key={line.label} className="inline-flex items-center gap-1">
               <span
                 className="inline-block h-0.5 w-4"
-                style={{ background: LINE_COLORS[index % LINE_COLORS.length] }}
+                style={{ background: line.color }}
               />
               {line.label}
             </span>
@@ -885,7 +930,7 @@ function ComboChart({
           strokeWidth={0.8}
         />
         {chart.bar.values.map((value, index) => {
-          if (value === null) return null;
+          if (value === null || allLines) return null;
           const barTop = Math.min(y(value), y(0));
           const barHeight = Math.max(1.5, Math.abs(y(value) - y(0)));
           return (
@@ -895,43 +940,54 @@ function ComboChart({
                 y={barTop}
                 width={barWidth}
                 height={barHeight}
-                fill={index === lastBar ? BAR_LAST : BAR}
+                fill={index === lastBar ? BAR_LAST : isMain(chart.bar.label) ? MAIN_BAR : BAR}
               />
             </g>
           );
         })}
-        {chart.lines.map((line, lineIndex) => {
-          const color = LINE_COLORS[lineIndex % LINE_COLORS.length];
-          const points = line.values.map((value, index) =>
-            value === null ? null : { x: cx(index), y: y(value) },
-          );
-          // 빈 값에서 선을 끊는다
-          const segments: string[] = [];
+        {lineSeries.map((line) => {
+          // 빈 값에서 선을 끊고, dashedFrom 뒤 구간은 점선으로 따로 그린다
+          const segments: Array<{ points: string; tail: boolean }> = [];
           let current: string[] = [];
-          for (const point of points) {
-            if (!point) {
-              if (current.length > 1) segments.push(current.join(" "));
-              current = [];
-            } else current.push(`${point.x},${point.y}`);
-          }
-          if (current.length > 1) segments.push(current.join(" "));
+          let tail = false;
+          const flush = () => {
+            if (current.length > 1) segments.push({ points: current.join(" "), tail });
+            current = [];
+          };
+          line.values.forEach((value, index) => {
+            if (value === null) {
+              flush();
+              return;
+            }
+            const point = `${cx(index)},${y(value)}`;
+            const nowTail = index > dashedFrom;
+            if (nowTail !== tail) {
+              // 실선에서 점선으로 넘어가는 자리 — 앞 점에서 이어 그린다
+              const previous = current.at(-1);
+              flush();
+              tail = nowTail;
+              if (previous) current.push(previous);
+            }
+            current.push(point);
+          });
+          flush();
           return (
             <g key={line.label}>
               {segments.map((segment, index) => (
                 <polyline
                   key={index}
-                  points={segment}
+                  points={segment.points}
                   fill="none"
-                  stroke={color}
-                  strokeWidth={1.5}
-                  strokeDasharray={lineIndex ? "4 2" : undefined}
+                  stroke={line.color}
+                  strokeWidth={line.width}
+                  strokeDasharray={segment.tail ? "3 3" : line.dash}
                 />
               ))}
             </g>
           );
         })}
         {lineEnds.map((item, i) => {
-          const color = LINE_COLORS[item.lineIndex % LINE_COLORS.length];
+          const color = lineSeries[item.lineIndex].color;
           const x = cx(item.index);
           const labelX = width - padRight + 5;
           return (
@@ -1003,7 +1059,7 @@ function ComboChart({
         })()}
         {/* 막대 값 라벨은 선 위에 그린다 — 흰 테두리(.cb-chart-label)로 선과 겹쳐도 읽힌다 */}
         {chart.bar.values.map((value, index) => {
-          if (value === null) return null;
+          if (value === null || allLines) return null;
           const labelled =
             index === lastBar ||
             (Number.isFinite(valueEvery) &&
@@ -1043,6 +1099,9 @@ function ComboChart({
       </svg>
       {compact ? (
         <p className="text-[11.5px] text-muted">({chart.unit})</p>
+      ) : null}
+      {chart.note ? (
+        <p className="text-[11px] text-muted">※ {chart.note}</p>
       ) : null}
       {chart.provisional ? (
         <p className="text-[11px] text-muted">※ {chart.provisional}</p>

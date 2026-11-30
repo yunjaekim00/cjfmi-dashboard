@@ -25,11 +25,11 @@ import type { Point, SourceStatus } from "@/lib/types";
  * "그래프만 그리지 말고 최근동향을 해석", 전체·식품(내식·외식)·뷰티·패션·여가는 심층, 나머지는 기본 분석).
  *
  * 자료
- *   월간: 소매판매액지수(ECOS 901Y100) · 서비스업생산지수(901Y038) · 카드 이용금액의 월간화(나우캐스트 주간 → 월)
+ *   월간: 소매판매액지수(ECOS 901Y100) · 서비스업생산지수(901Y038) · 카드 이용금액의 월간환산(나우캐스트 주간 → 월)
  *   분기: 위 셋의 분기 평균 + 민간소비(국민계정 200Y109 원계열 명목) · 가계의 목적별 소비지출(200Y142 원계열 명목)
  *   카드 지출이 명목이므로 견주는 지표도 모두 명목(경상) 기준이다. 불변(물량)은 [가격 효과] 줄과 차트의 보조선으로만 쓴다.
  *
- * 카드 지표의 월간화 — 사용자의 엑셀(documents/1.0 소매판매_불변 경상.xlsx, "신용카드(주간_인덱스)"·"신용카드(월간변환)"·"신용카드(월간YOY%)")을 따랐다:
+ * 카드 지표의 월간환산 — 사용자의 엑셀(documents/1.0 소매판매_불변 경상.xlsx, "신용카드(주간_인덱스)"·"신용카드(월간변환)"·"신용카드(월간YOY%)")을 따랐다:
  *   ① 나우캐스트의 "2020년 1월 대비 증감률"(wklId=0)을 지수(2020.1=100)로 바꾸고 ② 주 기준일이 속한 달끼리 평균해 월 지수를 만든 뒤
  *   ③ 1년 전 같은 달과 견준다. 달이 아직 덜 찼으면 엑셀의 임시 방식처럼 그 달에 든 주들을 52주 전 같은 주들과 견준다(잠정).
  *
@@ -95,7 +95,7 @@ const IND: Record<string, Indicator> = {
   "service.nonstore": { name: "무점포 소매업", src: { kind: "service", code: "I51ABCI" } },
   "service.health": { name: "보건·사회복지", src: { kind: "service", code: "I51AK" } },
   "service.education": { name: "교육 서비스업", src: { kind: "service", code: "I51AJ" } },
-  // 카드 이용금액(신한카드, 나우캐스트) — 월간화
+  // 카드 이용금액(신한카드, 나우캐스트) — 월간환산
   "card.total": { name: "카드 이용금액", src: { kind: "card", code: null } },
   "card.food": { name: "카드 · 식료품 및 음료", src: { kind: "card", code: "01" } },
   "card.dining": { name: "카드 · 음식 및 음료서비스", src: { kind: "card", code: "111" } },
@@ -194,36 +194,53 @@ const SRC_WEEKLY_CARD = "국가데이터처 나우캐스트 신용카드 이용�
 const SRC_WEEKLY_MERCHANT = "국가데이터처 나우캐스트 가맹점 카드매출액(신한카드·한국정보통신) — 52주 전 같은 주 대비";
 
 function weeklySections(): SectionSpec[] {
-  const card = (code: string, title: string): BlockSpec => ({
+  // monthly: 주간 차트 옆에 놓는 월간환산 차트 — 그 품목의 소매판매액지수·서비스업생산지수(경상)와 카드 이용금액의 월간환산, 모두 선.
+  // 사용자의 엑셀("★ 정리" 시트의 그림)을 따랐다. 온라인쇼핑 선은 뺐다 (사용자 지시, 2026-11-30).
+  const card = (code: string, title: string, monthly: BlockSpec["monthly"]): BlockSpec => ({
     title,
     source: SRC_WEEKLY_CARD,
     primary: `wk.card.${code}`,
     lines: [`wk.card.${code}.ma4`, `wk.merchant.${code}`],
     card: `wk.merchant.${code}`,
+    monthly,
   });
   return [
     {
       id: "total",
       title: "전체",
       blocks: [
-        card("total", "카드 이용금액 — 전체"),
-        { title: "가맹점 카드매출액 — 전체", source: SRC_WEEKLY_MERCHANT, primary: "wk.merchant.total", lines: ["wk.merchant.total.ma4"] },
+        card("total", "카드 이용금액 — 전체", { primary: "retail.total", lines: ["card.total"] }),
+        {
+          title: "가맹점 카드매출액 — 전체",
+          source: SRC_WEEKLY_MERCHANT,
+          primary: "wk.merchant.total",
+          lines: ["wk.merchant.total.ma4"],
+          monthly: { primary: "service.total", lines: ["card.total"] },
+        },
       ],
     },
-    { id: "food", title: "식품 — 내식 · 외식 (카드 기준)", blocks: [card("01", "내식 — 식료품 및 음료"), card("111", "외식 — 음식 및 음료서비스")] },
-    { id: "fashion", title: "패션 (카드 기준)", blocks: [card("03", "의류 및 신발")] },
+    {
+      id: "food",
+      title: "식품 — 내식 · 외식 (카드 기준)",
+      blocks: [
+        card("01", "내식 — 식료품 및 음료", { primary: "retail.food", lines: ["card.food"] }),
+        card("111", "외식 — 음식 및 음료서비스", { primary: "service.dining", lines: ["card.dining"] }),
+      ],
+    },
+    { id: "fashion", title: "패션 (카드 기준)", blocks: [card("03", "의류 및 신발", { primary: "retail.clothing", lines: ["card.fashion"] })] },
     { id: "leisure", title: "여가 — 문화 · 극장 · 숙박 (카드 · 극장 관객수 기준)", blocks: [
-        card("09", "오락 스포츠 및 문화"),
+        card("09", "오락 스포츠 및 문화", { primary: "service.leisure", lines: ["card.leisure"] }),
         {
-          title: "극장 — 관객수",
+          title: "(참고) 극장 관객수",
           source: "영화진흥위원회 영화관입장권통합전산망(KOBIS) 일별 총관객수·매출액 — 주 기준일(금요일)까지 7일 합계, 52주 전 같은 주 대비",
           primary: "wk.cinema.total",
-          lines: ["wk.cinema.total.ma4", "wk.card.09"],
+          // 극장은 소비의 참고지표 — 카드 실적은 이 블록에 넣지 않는다 (사용자 지시, 2026-11-30)
+          lines: ["wk.cinema.total.ma4"],
           details: ["wk.cinema.sales"],
-          // 극장 관객수·매출은 참고지표 — 카드 지표를 맨 왼쪽에 둔다 (사용자 지시, 2026-11-30)
-          metricOrder: ["wk.card.09", "wk.cinema.total", "wk.cinema.total.ma4", "wk.cinema.sales"],
+          metricOrder: ["wk.cinema.total", "wk.cinema.total.ma4", "wk.cinema.sales"],
+          monthly: { primary: "service.cinema", lines: ["cinema.total"] },
         },
-        card("112", "숙박 서비스"),
+        card("112", "숙박 서비스", { primary: "service.lodging", lines: ["card.lodging"] }),
       ],
     },
   ];
@@ -251,6 +268,8 @@ type BlockSpec = {
   csi?: string;
   /** 수치 칸의 순서를 따로 정할 때 (왼쪽부터) — 없으면 주 지표 · 불변 · 세부 · 선 순서로 네 칸 */
   metricOrder?: string[];
+  /** 주간 브리핑 전용 — 주간 차트 옆에 나란히 놓는 월간환산 차트(primary 와 lines 모두 선, 월간 전년동월비) */
+  monthly?: { primary: string; lines: string[] };
 };
 type SectionSpec = { id: string; title: string; blocks: BlockSpec[] };
 
@@ -291,7 +310,7 @@ function sections(mode: Mode): SectionSpec[] {
               real: "service.total.real",
             }
           : { title: "서비스 소비 — 서비스업생산", source: SRC_SERVICE, primary: "service.total", lines: ["service.total.real"], real: "service.total.real" },
-        { title: "카드 이용금액 (월간화)", source: SRC_CARD, primary: "card.total", lines: ["retail.total"] },
+        { title: "카드 이용금액 (월간환산)", source: SRC_CARD, primary: "card.total", lines: ["retail.total"] },
       ],
     },
     {
@@ -344,7 +363,7 @@ function sections(mode: Mode): SectionSpec[] {
           csi: "csi.culture",
         },
         {
-          title: "극장 — 관객수",
+          title: "(참고) 극장 관객수",
           source: "영화진흥위원회 영화관입장권통합전산망(KOBIS) 월별 총관객수·매출액",
           primary: "cinema.total",
           lines: ["cinema.sales"],
@@ -535,8 +554,31 @@ const WORDS: Record<Mode, Words> = {
  * (사용자 지시, 2026-11-30: 상위·하위 문장이 같은 내용을 되풀이하지 않게, 등락의 이유를 찾아 넣는다).
  * 그 기간의 글이 없으면 아무것도 붙이지 않는다.
  */
-type Commentary = { key?: string[]; sections?: Record<string, string[]>; sources?: BriefReference[] };
+type Commentary = {
+  /** 주요 특징 맨 위의 총평 — 배경을 감안해 "어떤 이유로 소비가 어떻게 됐다"를 쓴 문장. {retail.total} 같은 열쇠는 그 기간의 전년동기비로 바뀐다 */
+  overall?: string;
+  key?: string[];
+  sections?: Record<string, string[]>;
+  sources?: BriefReference[];
+};
 const COMMENTARY = commentaryFile as unknown as Record<"weekly" | "monthly" | "quarterly", Record<string, Commentary> | undefined>;
+/**
+ * 배경 파일에 써 둔 총평 — 원인은 수치만으로 알 수 없어 사람이 확인해 쓴 문장을 쓴다 (사용자 지시, 2026-11-30:
+ * "배경까지 감안해서, 어떠한 이유로 소비가 어떻게 되었다는 뉘앙스로"). 문장 속 {열쇠}는 그 기간의 값으로 바꾼다.
+ * 그 기간의 글이 없거나 열쇠의 값을 못 찾으면 null — 부르는 쪽이 규칙으로 만든 총평을 쓴다.
+ */
+function authoredOverall(mode: Mode, period: string, get: (key: string) => Yoy): string | null {
+  const template = COMMENTARY[mode]?.[period]?.overall;
+  if (!template) return null;
+  let missing = false;
+  const text = template.replace(/\{([\w.]+)\}/g, (_, key: string) => {
+    const at = get(key).find((x) => x.p === period);
+    if (!at) missing = true;
+    return at ? fmt(at.v) : "";
+  });
+  return missing ? null : text;
+}
+
 function applyCommentary(view: BriefView, mode: "weekly" | "monthly" | "quarterly", key: string): BriefView {
   const entry = COMMENTARY[mode]?.[key];
   if (!entry) return view;
@@ -544,9 +586,17 @@ function applyCommentary(view: BriefView, mode: "weekly" | "monthly" | "quarterl
     const lines = entry.sections?.[section.id];
     if (lines?.length) section.background = lines;
   }
-  view.bullets.unshift(...(entry.key ?? []).map((text): BriefInsight => ({ tag: "배경", text, tone: "flat" })));
+  // 주요 특징의 [배경]은 한 줄로 합친다 (사용자 지시, 2026-11-30) — 파일에는 문장별로 적혀 있다
+  if (entry.key?.length) view.bullets.unshift({ tag: "배경", text: entry.key.join(" / "), tone: "flat" });
   view.references = entry.sources ?? [];
-  view.notes = view.notes.map((note) => note.replace("원인 해석은 담지 않는다.", "[배경] 줄만 정부 발표·언론 보도에서 확인한 내용이다(출처는 아래 참고 자료)."));
+  view.notes = view.notes.map((note) =>
+    note.replace(
+      "원인 해석은 담지 않는다.",
+      entry.overall
+        ? "맨 위 총평의 원인 설명과 [배경] 줄만 정부 발표·언론 보도에서 확인한 내용이다(출처는 아래 참고 자료)."
+        : "[배경] 줄만 정부 발표·언론 보도에서 확인한 내용이다(출처는 아래 참고 자료)."
+    )
+  );
   return view;
 }
 
@@ -955,10 +1005,13 @@ function chartOf(spec: BlockSpec, ctx: Ctx): BriefChart {
     return periods.map((p) => byP.get(p) ?? null);
   };
   const provisional = keys.map((key) => ctx.provisional.get(key)).find((item) => item && item.p === periods.at(-1));
+  // 같은 지표의 경상과 불변을 함께 그리는 차트 — 둘 다 선으로 그려 추이를 견주기 쉽게 하고, 범례에 "(경상)"·"(불변)"을 밝힌다 (사용자 지시, 2026-11-30)
+  const withReal = Boolean(spec.real && (spec.lines ?? []).includes(spec.real) && get(spec.real).length);
   return {
     unit: "%, YoY",
     periods: periods.map(words.chartLabel),
-    bar: { label: nameOf(spec.primary), values: valuesOf(spec.primary) },
+    ...(withReal ? { allLines: true } : {}),
+    bar: { label: withReal ? `${nameOf(spec.primary)}(경상)` : nameOf(spec.primary), values: valuesOf(spec.primary) },
     lines: (spec.lines ?? []).filter((key) => get(key).length).map((key) => ({ label: nameOf(key), values: valuesOf(key) })),
     events: eventsFor(periods, ctx.mode),
     ...(provisional ? { provisional: `${words.periodText(provisional.p)} 카드 지표는 ${provisional.weeks}주치 잠정(52주 전 같은 주 대비)` } : {}),
@@ -1091,11 +1144,27 @@ function viewOf(
   }
 
   const bullets: BriefInsight[] = [];
-  if (r && retail.length >= 2) {
-    const move = moveOf(r.v, retail.at(-2)!.v);
-    const sMove = s && service.length >= 2 ? moveOf(s.v, service.at(-2)!.v) : null;
-    void move;
-    void sMove;
+  /*
+   * 총평 — 그 기간의 소비가 어땠는지 한 문장 (사용자 지시, 2026-11-30). 국가데이터처의 소매판매액지수·서비스업생산지수(모두 경상)로 쓰고 카드 지표는 넣지 않는다.
+   * 배경 파일에 써 둔 문장("어떤 이유로 소비가 어떻다")이 있으면 그것을, 없으면 재화·서비스 소비의 직전 기간 대비 움직임을 그대로 적는다.
+   * "신호 우세·혼재" 같은 판정은 쓰지 않는다 — 신호가 혼재하지 않는 때는 거의 없어 평가가 되지 못한다(사용자 지적, 2026-11-30).
+   * 몇 개가 오르고 내렸다는 등락 개수도 적지 않는다. 여건 수치는 개조식 줄로 내린다.
+   */
+  let overall: string | null = null;
+  if (r || s) {
+    const moveText = (list: Yoy) => (list.length >= 2 ? moveOf(list.at(-1)!.v, list.at(-2)!.v).text : list.at(-1)!.v >= 0 ? "증가" : "감소");
+    const authored = authoredOverall(mode, anchor.p, ctx.get);
+    if (authored) overall = authored;
+    else if (r && s) {
+      const goods = moveText(retail);
+      const services = moveText(service);
+      overall =
+        goods === services
+          ? `${period} 재화·서비스 소비 모두 ${goods}(소매판매 ${fmt(r.v)}·서비스업생산 ${fmt(s.v)})`
+          : `${period} 재화 소비는 ${goods}(소매판매 ${fmt(r.v)}), 서비스 소비는 ${services}(서비스업생산 ${fmt(s.v)})`;
+    } else if (r) overall = `${period} 재화 소비는 ${moveText(retail)}(소매판매 ${fmt(r.v)})`;
+    else if (s) overall = `${period} 서비스 소비는 ${moveText(service)}(서비스업생산 ${fmt(s.v)})`;
+    if (periodContext) bullets.push(periodContext.bullet);
   }
   if (strong.length) {
     bullets.push({
@@ -1161,13 +1230,14 @@ function viewOf(
       mode === "monthly"
         ? "전년동월비 · 모두 명목(경상) 기준 — 소매판매·서비스업생산은 경상지수, 카드는 주간 지수의 월평균"
         : "전년동기비 · 모두 명목(경상) 기준 — 소매판매·서비스업생산·카드는 월 지수의 분기 평균, 민간소비·가계 지출은 국민계정 명목",
-    headline,
+    headline: overall ?? headline,
     bullets,
     kpis,
     sections: builtSections,
     others: OTHERS.map((item) => otherRowOf(item, ctx)).filter((row): row is BriefOtherRow => row !== null),
     notes: [
       "문장은 수치에서 규칙으로 뽑은 사실 요약이다 — 직전 대비 방향, 연속 증감, 최근 몇 기간來 최고·최저, 3기간 평균의 흐름, 카드와 공식 통계의 차, 경상과 불변의 차. 원인 해석은 담지 않는다.",
+      "맨 위 총평은 배경을 확인해 써 둔 기간에는 이유를 담은 문장이, 아직 써 두지 않은 기간에는 소매판매·서비스업생산(모두 경상)의 직전 기간 대비 움직임만 적은 문장이 나온다.",
       "그래프의 세로 점선은 명절(설·추석)과 지원금·소비쿠폰 지급 시점이다(나우캐스트 포털의 사건 목록). 값이 전년동기비라 1년 전 같은 때의 사건도 '전년 …'으로 옅게 표시한다.",
       "카드 이용금액은 신한카드 한 곳의 자료라 전체 카드 소비와 수준이 다를 수 있다. 덜 찬 달은 그 달에 든 주들을 52주 전 같은 주들과 견준 잠정치다.",
       ...extraNotes,
@@ -1976,7 +2046,14 @@ function periodContextSectionOf(ctx: Ctx, anchor: string): { section: BriefSecti
 function weeklyViewOf(
   source: Record<string, Point[]>,
   context: { weeks: WeekContext[]; notes: string[]; prices?: PriceWeek[] } | null = null,
-  cinema: { yoy: Record<string, Yoy>; levels: Record<string, Level> } | null = null
+  cinema: { yoy: Record<string, Yoy>; levels: Record<string, Level> } | null = null,
+  monthlyRef: {
+    series: Record<string, Yoy>;
+    provisional: Map<string, { p: string; weeks: number }>;
+    levels?: Record<string, Level>;
+    /** series 의 극장 관객수 마지막 달이 일별 합계로 만든 잠정치일 때 */
+    cinemaProvisional?: { p: string; days: number };
+  } | null = null
 ): BriefView | null {
   const series: Record<string, Yoy> = {};
   for (const group of ["card", "merchant"] as const) {
@@ -1989,9 +2066,50 @@ function weeklyViewOf(
   const words = WORDS.weekly;
   if (cinema) Object.assign(series, cinema.yoy);
   const ctx: Ctx = { mode: "weekly", words, get: (key) => series[key] ?? [], provisional: new Map(), level: (key) => cinema?.levels[key] ?? [] };
-  const builtSections = weeklySections()
+  const weeklySpecs = weeklySections();
+  const builtSections = weeklySpecs
     .map((spec) => sectionOf(spec, ctx))
     .filter((section): section is BriefSection => section !== null);
+  // 월간환산 차트를 주간 차트 옆에 — 공식 통계(막대)가 있는 블록만. 카드 월간환산가 공식 통계보다 한두 달 앞서 있어 막대 없는 달에 선만 이어진다
+  let monthlyAdded = false;
+  if (monthlyRef) {
+    const monthlyCtx: Ctx = { mode: "monthly", words: WORDS.monthly, get: (key) => monthlyRef.series[key] ?? [], provisional: monthlyRef.provisional };
+    for (const section of builtSections) {
+      const sectionSpec = weeklySpecs.find((spec) => spec.id === section.id);
+      for (const block of section.blocks) {
+        const spec = sectionSpec?.blocks.find((item) => item.title === block.title);
+        if (!spec?.monthly || monthlyCtx.get(spec.monthly.primary).length < 2) continue;
+        const monthlyChart = chartOf({ title: spec.title, source: spec.source, ...spec.monthly }, monthlyCtx);
+        // 폭이 절반이라 사건 이름표는 명절만 — 지원금·소비쿠폰까지 적으면 이름표끼리 겹친다(옆의 주간 차트에는 다 있다)
+        // 추이를 견주기 쉽게 모두 선으로 (사용자 지시, 2026-11-30) — 공식 통계가 아직 없는 최근 달은 화면이 카드 선을 점선으로 그린다
+        monthlyChart.allLines = true;
+        // 범례에 출처 통계를 밝힌다 — "음식료품 (소매판매)" · "숙박업 (서비스업생산)", 총지수는 "총지수 (소매판매)" (사용자 지시, 2026-11-30)
+        const tagged = new Map<string, string>();
+        for (const key of [spec.monthly.primary, ...spec.monthly.lines]) {
+          const kind = IND[key]?.src.kind;
+          const tag = kind === "retail" ? "소매판매" : kind === "service" ? "서비스업생산" : null;
+          if (tag) tagged.set(nameOf(key), `${nameOf(key) === tag ? "총지수" : nameOf(key)} (${tag})`);
+        }
+        monthlyChart.bar.label = tagged.get(monthlyChart.bar.label) ?? monthlyChart.bar.label;
+        for (const line of monthlyChart.lines) line.label = tagged.get(line.label) ?? line.label;
+        if (tagged.size) monthlyChart.note = "경상(명목)금액 기준";
+        const cinemaProvisional = monthlyRef.cinemaProvisional;
+        if (cinemaProvisional && [spec.monthly.primary, ...spec.monthly.lines].includes("cinema.total") && monthlyCtx.get("cinema.total").at(-1)?.p === cinemaProvisional.p) {
+          monthlyChart.provisional = `${WORDS.monthly.periodText(cinemaProvisional.p)} 극장 관객수는 1~${cinemaProvisional.days}일 합계 잠정(전년 같은 기간 대비)`;
+        }
+        monthlyChart.events = monthlyChart.events?.filter((event) => /설날|추석/.test(event.label));
+        // 주간 브리핑은 카드 지표가 주인공 — 카드 계열을 가장 눈에 띄게, 견주는 지표는 회색으로 (사용자 지시, 2026-11-30)
+        const cardNames = (keys: string[], prefix: string) => keys.filter((key) => key.startsWith(prefix)).map(nameOf);
+        const weeklyCard = cardNames([spec.primary, ...(spec.lines ?? [])], "wk.card.");
+        const monthlyCard = cardNames([spec.monthly.primary, ...spec.monthly.lines], "card.");
+        block.charts = [
+          { ...block.chart, title: "주간 (52주 전 같은 주 대비)", ...(weeklyCard.length ? { highlight: weeklyCard } : {}) },
+          { ...monthlyChart, title: "월간환산 (전년동월비)", ...(monthlyCard.length ? { highlight: monthlyCard } : {}) },
+        ];
+        monthlyAdded = true;
+      }
+    }
+  }
   const card = ctx.get("wk.card.total");
   const latest = card.at(-1);
   if (!builtSections.length || !latest || card.length < 2) return null;
@@ -2022,25 +2140,75 @@ function weeklyViewOf(
         : `, 업종별(4주 평균)로는 ${list(strong)} 강세, ${list(weak)} 약세`;
   }
   const bullets: BriefInsight[] = [];
-  {
-    const move = moveOf(latest.v, card.at(-2)!.v);
-    let text = `카드 이용금액은 ${words.prev}(${fmt(card.at(-2)!.v)}) 대비 ${move.text}`;
-    if (merchantAt) text += `, 가맹점 카드매출액은 ${words.periodText(merchantAt.p)} ${fmt(merchantAt.v)}`;
-    void text;
+  // 총평 바로 아래 줄 — 총평이 말하지 않는 것만 적는다(전주 대비 움직임 · 가맹점 매출). 같은 수치를 되풀이하지 않게 (사용자 지시, 2026-11-30)
+  let subHeadline = `카드 이용금액은 ${words.prev}(${fmt(card.at(-2)!.v)}) 대비 ${moveOf(latest.v, card.at(-2)!.v).text}`;
+  if (merchantAt) {
+    const merchantBefore = merchant.filter((x) => x.p < merchantAt.p).at(-1);
+    subHeadline += `, 가맹점 카드매출액은 ${merchantAt.p === latest.p ? "" : `${words.periodText(merchantAt.p)} `}${fmt(merchantAt.v)}${merchantBefore ? `(${moveOf(merchantAt.v, merchantBefore.v).text})` : ""}`;
   }
+  /*
+   * 총평 — 그 주의 소비가 어땠는지 한 문장 (사용자 지시, 2026-11-30). 카드 지표로 쓴다 — 주간 브리핑은 공식 통계가 나오기 전에 먼저 보는 용도다.
+   * 배경 파일에 써 둔 문장("어떤 이유로 소비가 어떻다")이 있으면 그것을, 없으면 카드 이용금액 4주 평균의 흐름을 그대로 적는다.
+   * "신호 우세·혼재" 같은 판정과 몇 개 업종이 오르고 내렸다는 등락 개수는 쓰지 않는다(사용자 지적, 2026-11-30).
+   * 월간환산 추이와 여건 수치는 개조식 줄로 적는다.
+   */
   const ma = ctx.get("wk.card.total.ma4");
-  if (ma.length >= 5) {
-    const diff = ma.at(-1)!.v - ma.at(-5)!.v;
-    bullets.push({
-      tag: "4주 흐름",
-      text: `4주 평균은 ${fmt(ma.at(-1)!.v)}로 4주 전(${fmt(ma.at(-5)!.v)})보다 ${Math.abs(diff) < 0.5 ? "비슷해 횡보" : `${fmtGap(diff)} ${diff > 0 ? "높아 개선 흐름" : "낮아 둔화 흐름"}`}`,
-      tone: Math.abs(diff) < 0.5 ? "flat" : diff > 0 ? "up" : "down",
-    });
+  let overall: string | null = null;
+  let authoredUsed = false;
+  {
+    let fallback = `${period} 카드 이용금액 ${words.yoy} ${fmt(latest.v)}`;
+    if (ma.length >= 5) {
+      const now = ma.at(-1)!.v;
+      const before = ma.at(-5)!.v;
+      const diff = now - before;
+      const flow =
+        Math.abs(diff) < 0.5
+          ? now > 0.5 ? "완만한 증가세 유지" : now < -0.5 ? "부진 지속" : "보합권 횡보"
+          : diff > 0
+            ? now > 0 ? "증가세 확대" : "부진 완화"
+            : now > 0 ? "증가세 둔화" : "부진 심화";
+      fallback = `${period} 카드 소비 ${flow}(${words.yoy} ${fmt(latest.v)}, 4주 평균 ${fmt(now)}·4주 전 ${fmt(before)})`;
+    }
+    // 카드 이용금액 월간환산의 추이 — 공식 통계가 아직 없는 달을 카드로 먼저 본 값
+    const cardMonthly = monthlyRef?.series["card.total"] ?? [];
+    if (cardMonthly.length >= 4) {
+      const now = cardMonthly.at(-1)!;
+      const before = cardMonthly.at(-2)!;
+      const prior3 = Number(mean(cardMonthly.slice(-4, -1).map((x) => x.v)).toFixed(1));
+      const gap = now.v - prior3;
+      const provisional = monthlyRef?.provisional.get("card.total");
+      const monthText = WORDS.monthly.periodText;
+      const officialLast = monthlyRef?.series["retail.total"]?.at(-1)?.p;
+      bullets.push({
+        tag: "월간환산 추이",
+        // 주간 브리핑은 공식 통계가 나오기 전에 먼저 보는 용도 — 공식 통계가 어느 달까지 나왔는지, 그 뒤의 달은 카드로 먼저 본 값임을 밝힌다 (사용자 지시, 2026-11-30)
+        text: `${
+          officialLast && officialLast < now.p
+            ? `공식 통계(소매판매·서비스업생산)는 ${monthText(officialLast)}까지 발표 — ${monthText(now.p)}은 카드 이용금액 월간환산${provisional?.p === now.p ? `(${provisional.weeks}주치 잠정)` : ""}으로 먼저 본 값 ${fmt(now.v)}`
+            : `카드 이용금액 월간환산은 ${monthText(now.p)}${provisional?.p === now.p ? `(${provisional.weeks}주치 잠정)` : ""} ${fmt(now.v)}`
+        }, ${monthText(before.p)}(${fmt(before.v)}) 대비 ${moveOf(now.v, before.v).text}, 직전 3개월 평균(${fmt(prior3)})${Math.abs(gap) < 0.5 ? "과 유사한 수준" : gap > 0 ? " 상회" : " 하회"}`,
+        tone: Math.abs(gap) < 0.5 ? "flat" : gap > 0 ? "up" : "down",
+      });
+    }
+    const conditions: string[] = [];
+    const week = context?.weeks.at(-1);
+    if (week && week.kospi !== null) conditions.push(`KOSPI 주간 ${fmt(week.kospi)}`);
+    if (week && week.usdkrw !== null) conditions.push(`원/달러 환율 주간 ${fmt(week.usdkrw)}`);
+    const price = (context?.prices ?? []).filter((item) => item.all !== null).at(-1);
+    if (price && price.all !== null) conditions.push(`농축수산물 소매가 전년比 ${fmt(price.all)}`);
+    if (week && week.holidays !== null && week.holidaysYearAgo !== null && week.holidays !== week.holidaysYearAgo) {
+      conditions.push(`평일 공휴일 ${week.holidays}일(전년 같은 주 ${week.holidaysYearAgo}일)`);
+    }
+    if (conditions.length) bullets.push({ tag: "소비 여건", text: conditions.join(", "), tone: "flat" });
+
+    const authored = authoredOverall("weekly", latest.p, ctx.get);
+    authoredUsed = authored !== null;
+    overall = authored ?? fallback;
   }
   if (allDown && cardMa && cardMa.v >= 0) {
     bullets.push({
       tag: "전체와 업종",
-      text: `전체 4주 평균은 ${fmt(cardMa.v)}인데 공표되는 7개 업종은 모두 감소 — 전체에는 업종별로 공표되지 않는 지출(7개 업종 밖)이 포함돼 방향 상이 가능`,
+      text: "전체에는 업종별로 공표되지 않는 지출(7개 업종 밖)이 포함돼 전체와 업종별 방향 상이 가능",
       tone: "flat",
     });
   }
@@ -2072,17 +2240,25 @@ function weeklyViewOf(
     // 몇 주차인지 괄호로 (사용자 지시, 2026-12-01) — 주 기준일(금요일)이 그 달의 몇 번째 금요일인지로 센다: 11/13 은 11월 2주차
     periodLabel: `${latest.p.slice(0, 4)}년 ${Number(latest.p.slice(5, 7))}월 ${Number(latest.p.slice(8, 10))}일 주 (${Number(latest.p.slice(5, 7))}월 ${Math.ceil(Number(latest.p.slice(8, 10)) / 7)}주차)`,
     basis: "전년동기비(52주 전 같은 주 대비) · 주 기준일은 금요일 · 한 주 값과 4주 평균을 함께 본다",
-    headline,
+    headline: overall ?? headline,
+    // 써 둔 총평 아래에는 등락을 되풀이하는 줄을 두지 않는다 — 수치는 바로 아래 지표 카드에 있다
+    ...(overall && !authoredUsed ? { subHeadline } : {}),
     bullets,
     kpis,
     sections: builtSections,
     others: WEEKLY_OTHERS.map((item) => otherRowOf(item, ctx)).filter((row): row is BriefOtherRow => row !== null),
     notes: [
       "문장은 수치에서 규칙으로 뽑은 사실 요약이다 — 전주 대비 방향, 연속 증감, 최근 몇 주來 최고·최저, 4주 평균의 흐름, 카드 이용금액과 가맹점 매출의 차. 원인 해석은 담지 않는다.",
+      "맨 위 총평은 배경을 확인해 써 둔 주에는 이유를 담은 문장이, 아직 써 두지 않은 주에는 카드 이용금액 4주 평균의 흐름만 적은 문장이 나온다.",
       "주간 값은 명절·연휴가 어느 주에 들었는지에 따라 크게 튄다 — 방향은 4주 평균으로 판단하는 편이 안전하다.",
       "그래프의 세로 점선은 명절(설·추석)과 지원금·소비쿠폰 지급이 든 주다(나우캐스트 포털의 사건 목록). 값이 전년동기비라 1년 전 같은 주의 사건도 '전년 …'으로 옅게 표시한다.",
       "카드 이용금액의 '전체'는 업종 합계가 아니다 — 포털이 따로 공표하는 업종은 7개뿐이고 전체에는 그 밖의 지출이 들어 있어, 전체와 업종별 증감의 방향이 다를 수 있다.",
       "나우캐스트의 업종 분류에는 화장품(뷰티)이 따로 없어 주간 브리핑에는 뷰티 구간이 없다. 가맹점 카드매출액의 오락 스포츠 및 문화는 월간으로만 공표돼 뺐다.",
+      ...(monthlyAdded
+        ? [
+            "오른쪽 '월간환산' 그래프는 그 품목의 소매판매액지수·서비스업생산지수(모두 경상)와 카드 이용금액의 월간환산을 전년동월비로 견준 것이다 — 카드는 주간 지수를 달별로 평균했고, 공식 통계는 한두 달 늦게 나와 그 뒤의 달은 카드 선만 점선으로 이어진다. 덜 찬 달의 카드 값은 잠정이다.",
+          ]
+        : []),
       "소비 여건(물가·금융·날씨)은 카드 지표와 나란히 보여 주는 참고 자료다 — 날씨는 재분석 자료의 5대 도시 평균, 미세먼지는 모형값이라 기상청·에어코리아 관측과 다를 수 있다.",
       ...(context?.notes ?? []),
     ],
@@ -2397,13 +2573,33 @@ async function build(): Promise<ConsumptionBrief> {
   }
   // 극장 관객수(주간) — KOBIS 일별 값을 주 기준일까지 7일씩 더하고, 52주 전 같은 주와 견준다
   let weeklyCinema: { yoy: Record<string, Yoy>; levels: Record<string, Level> } | null = null;
+  // 이번 달(덜 찬 달)의 극장 관객수 잠정치 — 1일부터 어제까지의 합계를 1년 전 같은 날짜들의 합계와 견준다.
+  // 주간 브리핑의 월간환산 그래프에만 쓴다(사용자 지시, 2026-11-30: 극장 그래프도 최근 달까지). 월간 브리핑은 다 찬 달만 쓴다.
+  let cinemaMonthProvisional: { p: string; v: number; days: number } | null = null;
   if (weeklyData?.series["card:total"]?.length) {
     try {
       const bases = weeklyData.series["card:total"].slice(-17).map((point) => point.date);
       const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
       const daysOf = (base: string) => Array.from({ length: 7 }, (_, i) => shift(base, i - 6));
-      const months = bases.flatMap((base) => [...daysOf(base), ...daysOf(shift(base, -364))].map((date) => date.slice(0, 7)));
+      const todayKst = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+      const thisMonth = todayKst.slice(0, 7);
+      const months = [
+        ...bases.flatMap((base) => [...daysOf(base), ...daysOf(shift(base, -364))].map((date) => date.slice(0, 7))),
+        thisMonth,
+        prevYear(thisMonth),
+      ];
       const daily = await fetchCinemaDaily(months);
+      {
+        // 오늘 값은 아직 덜 찼으므로 어제까지. 1일부터 빠짐없이 있고 1년 전 같은 날짜가 모두 있을 때만, 그리고 한 주 이상 쌓였을 때만
+        const days = [...daily.keys()].filter((date) => date.startsWith(thisMonth) && date < todayKst).sort();
+        const before = days.map((date) => daily.get(prevYear(date))?.admissions);
+        const complete = days.length >= 7 && days.length === Number(days.at(-1)!.slice(8, 10)) && before.every((value) => typeof value === "number");
+        if (complete) {
+          const sumNow = days.reduce((sum, date) => sum + daily.get(date)!.admissions, 0);
+          const sumBefore = (before as number[]).reduce((a, b) => a + b, 0);
+          if (sumNow > 0 && sumBefore > 0) cinemaMonthProvisional = { p: thisMonth, v: Number(((sumNow / sumBefore - 1) * 100).toFixed(1)), days: days.length };
+        }
+      }
       const sumOf = (base: string, field: "admissions" | "sales"): number | null => {
         const values = daysOf(base).map((date) => daily.get(date)?.[field]);
         return values.every((value) => typeof value === "number") ? (values as number[]).reduce((a, b) => a + b, 0) : null;
@@ -2434,7 +2630,18 @@ async function build(): Promise<ConsumptionBrief> {
       status.push({ key: "brief:wk.cinema", label: "극장 관객수(주간)", ok: false, count: 0, message: error instanceof Error ? error.message : "알 수 없는 오류" });
     }
   }
-  const weeklyView = weeklyData ? weeklyViewOf(weeklyData.series, weekContextWithPrices, weeklyCinema) : null;
+  const cinemaAdd = cinemaMonthProvisional as { p: string; v: number; days: number } | null;
+  const cinemaMonthly = monthly["cinema.total"] ?? [];
+  const cinemaExtended = cinemaAdd !== null && cinemaMonthly.length > 0 && cinemaMonthly.at(-1)!.p < cinemaAdd.p;
+  const weeklyMonthly = cinemaExtended ? { ...monthly, "cinema.total": [...cinemaMonthly, { p: cinemaAdd.p, v: cinemaAdd.v }] } : monthly;
+  const weeklyView = weeklyData
+    ? weeklyViewOf(weeklyData.series, weekContextWithPrices, weeklyCinema, {
+        series: weeklyMonthly,
+        provisional,
+        levels: csiMonthly,
+        ...(cinemaExtended ? { cinemaProvisional: { p: cinemaAdd.p, days: cinemaAdd.days } } : {}),
+      })
+    : null;
   if (!monthlyView && !quarterlyView && !weeklyView) {
     throw new Error(status.find((entry) => !entry.ok)?.message ?? "소비동향 브리핑 자료를 받지 못했습니다.");
   }

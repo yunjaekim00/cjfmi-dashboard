@@ -11,6 +11,7 @@ import {
   type ConsumptionGroupId,
 } from "@/lib/consumption-types";
 import { fetchEcosSeries } from "@/lib/sources/ecos";
+import { fetchKosisMonthly, kosisKey } from "@/lib/sources/kosis";
 import type { Point, SourceStatus } from "@/lib/types";
 
 /*
@@ -89,7 +90,7 @@ function sleep(ms: number) {
 
 /**
  * 계열 하나 — 비교시점(wklId) 대비 증감률 %. code 가 없으면 전체.
- *   wklId "52" = 52주 전 대비(전년동기대비, 주간 화면) · "0" = 2020년 1월 대비(지수로 바꿔 월간화할 때 — lib/consumption-brief.ts)
+ *   wklId "52" = 52주 전 대비(전년동기대비, 주간 화면) · "0" = 2020년 1월 대비(지수로 바꿔 월간환산할 때 — lib/consumption-brief.ts)
  * 포털이 빈 본문을 주면 EmptyResponseError — 부르는 쪽은 거기서 멈춰야 한다(더 보내면 차단만 길어진다).
  */
 export async function fetchNowcastSeries(
@@ -236,6 +237,12 @@ async function loadWeekly(): Promise<Part> {
  * (ECOS 는 자체 상한(3분 120회) 안이면 동시 호출이 괜찮고, 계열당 10년 창 2~3개라 다 합쳐 20회 안팎).
  * 전년동월대비는 저장하지 않고 화면에서 지수로 계산한다(consumption-types.ts 의 yoySeries).
  */
+/** ECOS 통계표 → KOSIS 통계표. 서비스업생산지수는 분류 코드가 다르다(ECOS 항목코드 → 표준산업분류) — lib/consumption-brief.ts 의 KOSIS_SERVICE_CODE 와 같은 대응 */
+const KOSIS_TABLE: Record<string, { tblId: string; codes?: Record<string, string> }> = {
+  "901Y100": { tblId: "DT_1K41012" },
+  "901Y038": { tblId: "DT_1KC2020", codes: { I51ADB: "I56", I51AL: "R", I51ADA: "I55" } },
+};
+
 async function loadMonthly(): Promise<Part> {
   const end = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 7).replace("-", "");
   const jobs = MONTHLY_GROUP_IDS.flatMap((group) => {
@@ -276,6 +283,37 @@ async function loadMonthly(): Promise<Part> {
     if (result.points.length) series[result.id] = result.points;
     status.push(result.status);
   }
+
+  /*
+   * 최근 달 보충 — 산업활동동향은 KOSIS 에 발표 당일 실리고 ECOS 에는 하루 이틀 늦게 실린다. 브리핑은 KOSIS 를 먼저 보는데
+   * 원자료 화면은 ECOS 만 봐서 한 달 뒤져 보였다(2026-11-30: 브리핑은 10월, 원자료는 9월). ECOS 에 아직 없는 달만 KOSIS 값으로 잇는다.
+   * 같은 통계의 같은 경상지수다(소매판매 DT_1K41012 · 서비스업 DT_1KC2020, 항목 T1). 키가 없거나 실패하면 ECOS 값 그대로 둔다.
+   */
+  if (kosisKey()) {
+    const start = new Date(Date.now() + 9 * 60 * 60 * 1000 - 400 * 86_400_000).toISOString().slice(0, 7).replace("-", "");
+    await Promise.all(
+      MONTHLY_GROUP_IDS.map(async (group) => {
+        const def = MONTHLY_GROUPS[group];
+        const table = KOSIS_TABLE[def.statCode];
+        if (!table) return;
+        const codeOf = (code: string) => table.codes?.[code] ?? code;
+        try {
+          const byCode = await fetchKosisMonthly({ orgId: "101", tblId: table.tblId, itmId: "T1", codes: def.items.map((item) => codeOf(item.code)), start, end });
+          for (const item of def.items) {
+            const id = monthlySeriesId(group, item.code);
+            const have = series[id];
+            if (!have?.length) continue;
+            const lastMonth = have.at(-1)!.date.slice(0, 7);
+            const newer = (byCode[codeOf(item.code)] ?? []).filter((point) => point.date.slice(0, 7) > lastMonth);
+            if (newer.length) series[id] = [...have, ...newer];
+          }
+        } catch {
+          // 보충이 빠질 뿐이라 조용히 넘어간다
+        }
+      })
+    );
+  }
+
   return {
     series,
     status,

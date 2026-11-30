@@ -17,6 +17,8 @@ export type BriefInsight = { tag: string; text: string; tone: BriefTone };
 
 /** 차트 — 막대(주 지표)와 선(견주는 지표). 값은 모두 전년동기대비 % */
 export type BriefChart = {
+  /** 차트 위 작은 제목 — 한 자리에 둘을 나란히 놓을 때 어느 것인지("주간" · "월간환산") */
+  title?: string;
   unit: string;
   /** x축 라벨 — "25.9" · "26.3Q" */
   periods: string[];
@@ -24,6 +26,12 @@ export type BriefChart = {
   lines: Array<{ label: string; values: Array<number | null> }>;
   /** 그래프에 표시할 사건 — index 는 periods 의 자리. past 면 1년 전 같은 때의 사건(전년동기비의 기저) */
   events?: Array<{ index: number; label: string; past?: boolean }>;
+  /** 주 지표(bar)도 막대가 아니라 선으로 그린다 — 주 지표가 끝난 뒤의 달은 다른 선을 점선으로 잇는다 */
+  allLines?: boolean;
+  /** 주인공 계열의 이름(주간 브리핑의 카드 지표) — 있으면 이 계열을 가장 진하게, 나머지 선은 회색으로 그린다 */
+  highlight?: string[];
+  /** 차트 아래 각주 — "경상(명목)금액 기준" */
+  note?: string;
   /** 마지막 막대가 잠정치(달이 덜 찬 카드 지표 등)면 그 사유 */
   provisional?: string;
 };
@@ -90,7 +98,10 @@ export type BriefView = {
   periodLabel: string;
   /** 기준 설명 — "전년동월비 · 소매판매·서비스업생산은 경상지수" */
   basis: string;
+  /** 맨 위 큰 글씨 — 주간은 여건·지표·흐름을 모은 총평 */
   headline: string;
+  /** 총평 바로 아래 한 줄 — 지표의 등락 동향(총평이 따로 없던 때의 headline) */
+  subHeadline?: string;
   bullets: BriefInsight[];
   kpis: BriefKpi[];
   sections: BriefSection[];
