@@ -2,6 +2,7 @@
 
 import { Fragment, useState, type ReactNode } from "react";
 
+import { ConsumptionBrief } from "@/components/ConsumptionBrief";
 import { MonthlyChart } from "@/components/MonthlyChart";
 import { SeriesChart } from "@/components/SeriesChart";
 import { StatusNotice } from "@/components/StatusNotice";
@@ -39,11 +40,17 @@ import type { ConsumptionState } from "@/lib/useConsumption";
  * 주간·월간 자료는 /api/consumption 한 번에 같이 온다 — 어느 쪽을 먼저 열어도 한 번만 받는다.
  */
 
+/*
+ * 브리핑(해석)이 먼저다 — 그래프만 보여 주지 말고 최근 동향을 풀어 달라는 사용자 지시(2026-11-30).
+ * 브리핑은 /api/consumption/brief 가 따로 만들고(components/ConsumptionBrief.tsx), 주간·월간 지표는 종전 화면 그대로다.
+ */
 const PERIODS = [
-  { id: "weekly", label: "주간" },
-  { id: "monthly", label: "월간" },
-  { id: "quarterly", label: "분기" },
-  { id: "annual", label: "연간" },
+  { id: "briefWeekly", label: "주간 브리핑" },
+  { id: "briefMonthly", label: "월간 브리핑" },
+  { id: "briefQuarterly", label: "분기 브리핑" },
+  // 종전의 표·차트 화면 — 원자료를 볼 때
+  { id: "weekly", label: "주간 원자료" },
+  { id: "monthly", label: "월간 원자료" },
 ] as const;
 type PeriodId = (typeof PERIODS)[number]["id"];
 
@@ -61,7 +68,13 @@ const isMonthlyOnly = (points: Point[]) => points.length > 1 && points.every((p)
 type Props = { state: ConsumptionState; onReload: () => void };
 
 export function ConsumptionPanel({ state, onReload }: Props) {
-  const [period, setPeriod] = useState<PeriodId>("weekly");
+  // 주소의 ?view=briefMonthly 처럼 처음 열 화면을 정할 수 있다 (링크 공유·화면 점검용). 없으면 주간 브리핑.
+  const [period, setPeriod] = useState<PeriodId>(() => {
+    // 처음 열면 주간 브리핑 (사용자 지시, 2026-11-30)
+    if (typeof window === "undefined") return "briefWeekly";
+    const wanted = new URLSearchParams(window.location.search).get("view");
+    return PERIODS.find((item) => item.id === wanted)?.id ?? "briefWeekly";
+  });
   const loaded = period === "weekly" || period === "monthly";
 
   return (
@@ -95,7 +108,7 @@ export function ConsumptionPanel({ state, onReload }: Props) {
           {(data) => (period === "weekly" ? <Weekly data={data} /> : <Monthly data={data} />)}
         </Loaded>
       ) : (
-        <Placeholder label={PERIODS.find((p) => p.id === period)?.label ?? ""} />
+        <ConsumptionBrief mode={period === "briefQuarterly" ? "quarterly" : period === "briefWeekly" ? "weekly" : "monthly"} />
       )}
     </section>
   );
@@ -114,14 +127,6 @@ function Caption({ period, data }: { period: PeriodId; data: ConsumptionData }) 
     <p className="tabular text-[12px] text-muted">
       최근 월 {data.latestMonth ? formatKoreanMonth(data.latestMonth) : "—"} · 경상지수(2020=100)와 전년동월비 · {fetched} 조회
     </p>
-  );
-}
-
-function Placeholder({ label }: { label: string }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-line bg-card px-5 py-10 text-center text-[13px] text-muted">
-      {label} 소비동향은 아직 준비 중입니다. 주간 · 월간부터 채우고 있습니다.
-    </div>
   );
 }
 

@@ -113,10 +113,10 @@ export type ChartSpec = {
 export const CHART_SPECS: ChartSpec[] = [
   { id: "sp500", title: "S&P500", unitLabel: "(41~43년 평균=10)", digits: 0, prefix: "", suffix: "", changeStyle: "pct", source: "FRED SP500" },
   { id: "kospi", title: "KOSPI", unitLabel: "(80.1.4일=100)", digits: 0, prefix: "", suffix: "", changeStyle: "pct", source: "한국은행 ECOS 802Y001" },
-  { id: "usdkrw", title: "원달러 환율", unitLabel: "(원/달러)", digits: 0, prefix: "", suffix: "원", changeStyle: "pct", source: "한국은행 ECOS 731Y001 매매기준율 · 최근치 CNBC KRW= 현물" },
-  { id: "ust10", title: "美 국채 10년물 금리", unitLabel: "(%)", digits: 2, prefix: "", suffix: "%", changeStyle: "pp", source: "FRED DGS10" },
+  { id: "usdkrw", title: "원달러 환율", unitLabel: "(원/달러)", digits: 0, prefix: "", suffix: "원", changeStyle: "pct", source: "한국은행 ECOS 731Y003 종가(02:00 마감) · 최근치 CNBC KRW= 현물" },
+  { id: "ust10", title: "美 국채 10년물 금리", unitLabel: "(%)", digits: 2, prefix: "", suffix: "%", changeStyle: "pp", source: "CNBC US10Y 일별 종가 (블룸버그 USGG10YR 에 가장 가까운 공개 출처)" },
   { id: "ktb10", title: "韓 국채 10년물 금리", unitLabel: "(%)", digits: 2, prefix: "", suffix: "%", changeStyle: "pp", source: "한국은행 ECOS 817Y002" },
-  { id: "wti", title: "WTI", unitLabel: "($/BBL)", digits: 1, prefix: "$", suffix: "", changeStyle: "pct", source: "FRED DCOILWTICO (EIA 쿠싱 현물) · 최근치 CNBC @CL.1 선물 근월물" },
+  { id: "wti", title: "WTI", unitLabel: "($/BBL)", digits: 1, prefix: "$", suffix: "", changeStyle: "pct", source: "Yahoo WTI 선물 활성 계약 한 개의 이력(블룸버그 CLA 와 같은 방식) · 최근치 CNBC @CL.1 선물 근월물" },
 ];
 
 export type FxSpec = {
@@ -134,12 +134,12 @@ export type FxSpec = {
 };
 
 export const FX_SPECS: FxSpec[] = [
-  { id: "krw", label: "원화", digits: 0, prefix: "", suffix: "원", quote: "perUsd", source: "ECOS 731Y001 원/달러 매매기준율" },
-  { id: "dxy", label: "달러화", digits: 1, prefix: "", suffix: "", quote: "index", source: "최근치 CNBC .DXY · 비교 시점은 ICE 산식으로 ECOS 731Y002 6개 통화에서 계산" },
-  { id: "eur", label: "유로화", digits: 2, prefix: "$", suffix: "", quote: "usdPer", source: "ECOS 731Y002 달러/유로" },
-  { id: "jpy", label: "엔화", digits: 1, prefix: "", suffix: "엔", quote: "perUsd", source: "ECOS 731Y002 엔/달러" },
-  { id: "cny", label: "위안화", digits: 2, prefix: "", suffix: "위안", quote: "perUsd", source: "원/달러 ÷ 원/위안 매매기준율 (ECOS 731Y001)" },
-  { id: "vnd", label: "베트남 동", digits: 0, prefix: "", suffix: "동", quote: "perUsd", source: "ECOS 731Y002 동/달러" },
+  { id: "krw", label: "원화", digits: 0, prefix: "", suffix: "원", quote: "perUsd", source: "ECOS 731Y003 원/달러 종가(02:00 마감)" },
+  { id: "dxy", label: "달러화", digits: 1, prefix: "", suffix: "", quote: "index", source: "CNBC .DXY 일별 종가(뉴욕 마감) · 최근치 CNBC .DXY" },
+  { id: "eur", label: "유로화", digits: 2, prefix: "$", suffix: "", quote: "usdPer", source: "CNBC EUR= 일별 종가(뉴욕 마감)" },
+  { id: "jpy", label: "엔화", digits: 1, prefix: "", suffix: "엔", quote: "perUsd", source: "CNBC JPY= 일별 종가(뉴욕 마감)" },
+  { id: "cny", label: "위안화", digits: 2, prefix: "", suffix: "위안", quote: "perUsd", source: "중국 인민은행 고시환율 (블룸버그 CNYMUSD 와 같은 값 — 시장 환율이 아니다)" },
+  { id: "vnd", label: "베트남 동", digits: 0, prefix: "", suffix: "동", quote: "perUsd", source: "ECOS 731Y002 동/달러 고시(전 영업일 종가 기준) — 최근치도 이 값이다(실시간 시세 없음)" },
 ];
 
 /** 환율표 항목 → 자료 계열 id (scripts/weekly-market.mjs 의 캐시 키이자 시세 조회 id) */

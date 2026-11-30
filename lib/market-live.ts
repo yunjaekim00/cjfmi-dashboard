@@ -23,7 +23,9 @@
 
 export type LiveSource =
   | { kind: "cnbc"; symbol: string }
-  | { kind: "naver-index" | "naver-bond" | "naver-fx"; code: string };
+  | { kind: "naver-index" | "naver-bond" | "naver-fx"; code: string }
+  /** 중국 인민은행 위안화 고시환율(USD/CNY 기준환율) — 블룸버그 CNYMUSD Curncy 와 같은 값 */
+  | { kind: "pboc"; code: "USD/CNY" };
 
 export type LiveQuoteValue = {
   value: number;
@@ -90,8 +92,10 @@ export const LIVE_SOURCES: Record<string, LiveSource[]> = {
   dxy: [{ kind: "cnbc", symbol: ".DXY" }],
   eurusd: [{ kind: "cnbc", symbol: "EUR=" }],
   usdjpy: [{ kind: "cnbc", symbol: "JPY=" }],
-  usdcny: [{ kind: "cnbc", symbol: "CNY=" }],
-  usdvnd: [{ kind: "cnbc", symbol: "VND=" }],
+  // 환율표의 위안은 블룸버그(CNYMUSD)처럼 고시환율이다 — 시장 환율(CNY=)과 0.5~1% 다르므로 섞지 않는다
+  usdcny: [{ kind: "pboc", code: "USD/CNY" }],
+  // 동(usdvnd)은 시세를 붙이지 않는다 — CNBC VND= 는 블룸버그 USDVND 와 10동 넘게 어긋나곤 한다(2026-11-27: CNBC 25,825 · 블룸버그 25,835).
+  // 최근치는 이력의 마지막 값(한국은행 고시 = 전 영업일 종가, 같은 날 25,836.5)을 쓴다.
 };
 
 // ───────────────────────── 공통 ─────────────────────────
@@ -227,6 +231,26 @@ export async function fetchNaverIndexHistory(code = "KOSPI", pageSize = 60): Pro
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// ───────────────────────── 중국 인민은행 고시환율 ─────────────────────────
+
+type PbocResponse = { records?: Array<{ date?: string; values?: string[] }> };
+
+/** 가장 최근의 USD/CNY 고시환율 (매 영업일 09:15 베이징 = 10:15 KST 발표). 조회 제한: 기간 1년 이내 · pageSize 30 이하 */
+export async function fetchPbocUsdCnyLatest(): Promise<RawQuote> {
+  const day = (offset: number) => new Date(Date.now() + 9 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+  const json = await fetchJson<PbocResponse>(
+    `https://www.chinamoney.com.cn/ags/ms/cm-u-bk-ccpr/CcprHisNew?startDate=${day(-20)}&endDate=${day(0)}&currency=USD/CNY&pageNum=1&pageSize=10`
+  );
+  const latest = (json?.records ?? [])
+    .map((record) => ({ date: String(record.date ?? ""), value: parseNumber(record.values?.[0]) }))
+    .filter((p): p is DatedValue => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.value !== null)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .at(-1);
+  if (!latest) throw new Error("고시환율 없음");
+  // 오늘 고시가 아직 안 나왔으면(10:15 KST 전·휴일) 직전 고시다 — 그때는 시각을 붙이지 않는다
+  return { value: latest.value, time: latest.date === day(0) ? `${latest.date}T01:15:00.000Z` : null, status: "FIXING", delayed: false };
+}
+
 // ───────────────────────── 美 재무부 ─────────────────────────
 
 function monthsBetween(from: string, to: string): string[] {
@@ -309,7 +333,9 @@ export async function fetchLiveQuotes(ids: string[]): Promise<LiveQuotesResult> 
       const key = `${source.kind}:${source.code}`;
       if (naverJobs.has(key)) continue;
       const job =
-        source.kind === "naver-index"
+        source.kind === "pboc"
+          ? fetchPbocUsdCnyLatest()
+          : source.kind === "naver-index"
           ? fetchNaverIndex(source.code)
           : fetchNaverProduct(source.kind === "naver-bond" ? "bond" : "exchange", source.code);
       naverJobs.set(
@@ -339,7 +365,7 @@ export async function fetchLiveQuotes(ids: string[]): Promise<LiveQuotesResult> 
         else if (!cnbc.has(source.symbol)) tried.push(`${label}: 응답에 없음`);
         else quote = cnbc.get(source.symbol) ?? null;
       } else {
-        label = `네이버 ${source.code}`;
+        label = source.kind === "pboc" ? "중국 인민은행 고시환율" : `네이버 ${source.code}`;
         const result = naver.get(`${source.kind}:${source.code}`);
         if (result instanceof Error) tried.push(`${label}: ${result.message}`);
         else if (!result) tried.push(`${label}: 조회 안 함`);

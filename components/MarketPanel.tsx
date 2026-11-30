@@ -342,9 +342,8 @@ function Notes({ market, baseline }: { market: WeeklyMarket; baseline: MarketSna
         {liveTime
           ? `최근치는 ${formatTickDate(market.asOf)}일 ${liveTime} KST 시세(CNBC 시세 · 네이버 금융, 5분마다 갱신). `
           : ""}
-        1년 이력: FRED(S&P500 · 美 10년물 · WTI 쿠싱 현물), 한국은행 ECOS(KOSPI · 국고채 10년 · 환율 매매기준율), 美
-        10년물은 재무부 일별 금리표로 보충. 환율표 비교 시점 값은 한국은행 고시(08:30) 기준, 달러인덱스 비교 시점은
-        ICE 산식으로 계산, 위안은 교차환율. WTI 최근치는 선물 근월물이라 현물 이력과 기준이 다르다.
+        1년 이력: FRED(S&P500), CNBC 일별 종가(美 10년물), 한국은행 ECOS(KOSPI · 국고채 10년 · 원달러 종가), WTI 는 선물 활성 계약(Yahoo). 환율표의 달러인덱스·유로·엔은 CNBC 일별 종가(뉴욕 마감), 위안은 중국
+        인민은행 고시환율, 동은 한국은행 고시(전 영업일 기준) — 모두 블룸버그 값에 맞춘 출처다.
         {baseline ? ` 전주比와 환율표 직전보고일比는 ${snapshotLabel(baseline)} 대비.` : " 전주比는 지난주 같은 요일 대비."}
         {notLive.length ? ` ※ 실시간 시세를 못 받아 집계치 사용: ${notLive.join(", ")}.` : ""}
         {overridden.length ? ` ※ 출처 집계 전 종가(CNBC 마감 시세·기사): ${overridden.join(", ")}.` : ""}
@@ -356,7 +355,7 @@ function Notes({ market, baseline }: { market: WeeklyMarket; baseline: MarketSna
           download
           className="whitespace-nowrap rounded-md border border-line bg-card px-2.5 py-1 text-ink-2 transition-colors hover:bg-[#e7e7e7]"
         >
-          엑셀 파일로 내려받기 (차트 + 1년치 데이터)
+          엑셀 파일로 내려받기 (차트 + 1년치 데이터 · 국가별 환율)
         </a>
         <a
           href={`/api/weekly/docx${baseline ? `?base=${encodeURIComponent(baseline.prefix)}` : ""}`}

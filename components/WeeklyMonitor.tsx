@@ -52,6 +52,29 @@ function Inline({ text }: { text: string }) {
   );
 }
 
+/**
+ * 문장 + 하위 문장(덧붙임). 세미콜론 뒤는 보고서 양식처럼 줄을 바꿔 "; …" 를 작은 보통 굵기 글씨로 따로 보여준다.
+ */
+function Sentence({ text }: { text: string }) {
+  const cut = text.indexOf(";");
+  if (cut < 0) return <Inline text={text} />;
+  const addendum = text
+    .slice(cut + 1)
+    .trim()
+    .replace(/\{\{|\}\}/g, "");
+  return (
+    <>
+      <Inline text={text.slice(0, cut).trim()} />
+      {addendum ? (
+        <>
+          <br />
+          <span className="wk-note">; {addendum}</span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** "- [주간이슈] …" — 라벨만 파랗고 문장은 검정 */
 function Headline({ label, text }: { label: string; text: string }) {
   return (
@@ -59,7 +82,7 @@ function Headline({ label, text }: { label: string; text: string }) {
       <span className="wk-dash" aria-hidden>
         -
       </span>
-      <span className="wk-blue">[{label}]</span> <Inline text={text} />
+      <span className="wk-blue">[{label}]</span> <Sentence text={text} />
     </p>
   );
 }
@@ -74,7 +97,7 @@ function Bullet({ label, text }: { label?: string; text: string }) {
           <span className="wk-blue">({label})</span>{" "}
         </>
       ) : null}
-      <Inline text={text} />
+      <Sentence text={text} />
     </p>
   );
 }
@@ -333,8 +356,11 @@ export function WeeklyMonitor({ state, onRegenerate }: Props) {
           <BriefBox brief={brief} />
           {/* 차주 전망 — 보고서 양식처럼 요약 상자와 차트 사이에 화살표로 */}
           {brief.outlook ? (
-            <p className="wk-headline px-2">
-              <span aria-hidden>⇨</span> <Inline text={brief.outlook} />
+            <p className="wk-outlook">
+              <span aria-hidden className="wk-outlook-arrow">
+                ⇨
+              </span>
+              <Inline text={brief.outlook} />
             </p>
           ) : null}
           <Footnotes brief={brief} baseline={baseline} />

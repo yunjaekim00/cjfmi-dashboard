@@ -18,8 +18,10 @@
  *
  * 자료는 data/market-history.json 에 쌓아 둔다(14개월 + 비교 시점). 실행할 때마다 계열별 마지막 관측일의
  * 2주 전부터만 다시 받으므로 1년치를 매번 처음부터 받지 않는다.
- * 이력 출처: FRED(S&P 500 · 美 10년물 · WTI 쿠싱 현물), 한국은행 ECOS(KOSPI · 국고채 10년 · 환율 매매기준율). .env.local 의 ECOS_API_KEY 필요.
- *   보충: 美 10년물은 재무부 일별 금리표(FRED 보다 하루 빠름), KOSPI 는 네이버 일별 시세(ECOS 보다 하루 빠름).
+ * 이력 출처: FRED(S&P 500), CNBC 일별 종가(美 10년물), 한국은행 ECOS(KOSPI · 국고채 10년 · 환율), Yahoo(WTI 선물). .env.local 의 ECOS_API_KEY 필요.
+ *   원달러와 WTI 는 사용자의 블룸버그 값과 맞춘다(2026-11-30): 원달러는 ECOS 731Y003 종가(02:00 마감 — KRW Curncy 와 평균 0.9원 차),
+ *   WTI 는 지금 근월물 계약 하나의 이력(CLA Comdty 와 같은 방식 — scripts/lib/yahoo.mjs). 환율표의 다른 통화 출처는 RAW 의 주석 참고.
+ *   보충: KOSPI 는 네이버 일별 시세(ECOS 보다 하루 빠름).
  * 최근치: 기준일이 오늘이면 차트 6개와 환율표 6개의 최근치를 실행 시점 시세로 채운다 (scripts/lib/live-quotes.mjs —
  *   CNBC 시세 JSON · 네이버 금융, 키 없음). 시세는 캐시에 넣지 않으며, 그 날짜의 집계치가 올라오면 다음 실행부터 자연히 대체된다.
  *   못 받은 계열은 집계치가 최근치가 되고 ⚠ 로 알린다. WTI 시세는 선물 근월물이라 현물 이력과 기준이 다르다.
@@ -30,14 +32,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 
 import {
   CHART_SPECS,
-  DXY_WEIGHTS,
   FX_BASELINE,
   FX_SERIES,
   FX_SPECS,
   MARKET_EVENT,
   addMonthsClamped,
   appreciationPct,
-  dollarIndex,
   formatSignedPct,
   formatTickDate,
   formatValue,
@@ -47,7 +47,10 @@ import {
   pickWeekAgo,
   shiftDays,
 } from "../lib/market-shared.ts";
-import { fetchLiveQuotes, fetchNaverIndexHistory, fetchTreasury10y, usCloseDate } from "./lib/live-quotes.mjs";
+import { LIVE_SOURCES, fetchLiveQuotes, fetchNaverIndexHistory, usCloseDate } from "./lib/live-quotes.mjs";
+import { fetchCnbcDailyCloses } from "./lib/cnbc-bars.mjs";
+import { fetchPbocUsdCny } from "./lib/pboc.mjs";
+import { fetchWtiActiveHistory } from "./lib/yahoo.mjs";
 
 // ── .env.local (있으면) ──
 try {
@@ -70,23 +73,42 @@ const STALE_DAYS = 3;
 /** 원 출처에서 받는 계열. 키는 캐시·--set 에서 쓰는 이름. */
 const RAW = {
   sp500: { source: "fred", seriesId: "SP500", label: "FRED SP500" },
-  ust10: { source: "fred", seriesId: "DGS10", label: "FRED DGS10" },
-  wti: { source: "fred", seriesId: "DCOILWTICO", label: "FRED DCOILWTICO" },
+  // 블룸버그 USGG10YR(지표물 수익률)에 FRED DGS10(재무부 CMT)보다 가깝다 — scripts/lib/cnbc-bars.mjs
+  ust10: { source: "cnbc-bars", symbol: "US10Y", label: "CNBC US10Y 일별 종가" },
+  // 블룸버그 CLA Comdty 와 같은 값 — 지금 근월물 계약 하나의 이력. 계약이 바뀌면 이력 전체가 바뀌므로 매번 통째로 받는다
+  wti: { source: "yahoo-wti", label: "Yahoo WTI 선물 활성 계약" },
   kospi: { source: "ecos", statCode: "802Y001", itemCode1: "0001000", label: "ECOS 802Y001 KOSPI" },
   ktb10: { source: "ecos", statCode: "817Y002", itemCode1: "010210000", label: "ECOS 817Y002 국고채 10년" },
-  usdkrw: { source: "ecos", statCode: "731Y001", itemCode1: "0000001", label: "ECOS 731Y001 원/달러" },
-  cnykrw: { source: "ecos", statCode: "731Y001", itemCode1: "0000053", label: "ECOS 731Y001 원/위안" },
-  usdjpy: { source: "ecos", statCode: "731Y002", itemCode1: "0000002", label: "ECOS 731Y002 엔/달러" },
-  eurusd: { source: "ecos", statCode: "731Y002", itemCode1: "0000003", label: "ECOS 731Y002 달러/유로" },
-  gbpusd: { source: "ecos", statCode: "731Y002", itemCode1: "0000012", label: "ECOS 731Y002 달러/파운드" },
-  usdcad: { source: "ecos", statCode: "731Y002", itemCode1: "0000013", label: "ECOS 731Y002 캐나다달러/달러" },
-  usdchf: { source: "ecos", statCode: "731Y002", itemCode1: "0000014", label: "ECOS 731Y002 스위스프랑/달러" },
-  usdsek: { source: "ecos", statCode: "731Y002", itemCode1: "0000016", label: "ECOS 731Y002 크로나/달러" },
-  usdvnd: { source: "ecos", statCode: "731Y002", itemCode1: "0000035", label: "ECOS 731Y002 동/달러" },
+  // 블룸버그 KRW Curncy 종가에 가장 가까운 공개 계열 — 서울 외환시장 02:00 마감 종가 (매매기준율은 전일 평균이라 하루 늦고 종가도 아니다)
+  usdkrw: { source: "ecos", statCode: "731Y003", itemCode1: "0000013", label: "ECOS 731Y003 원/달러 종가(02:00)" },
+  // 환율표의 다른 통화도 블룸버그와 같은 기준으로 (2026-11-30, 사용자의 블룸버그 엑셀과 견준 결과는 SKILL.md):
+  //   달러인덱스·유로·엔 — CNBC 일별 종가(뉴욕 마감). DXY Curncy · EURUSD · USDJPY 와 거의 같다 (한국은행 고시는 하루 늦은 값이었다)
+  //   위안 — 중국 인민은행 고시환율. 블룸버그 시트의 CNYMUSD Curncy 가 이 값이다 (시장 환율이 아니다)
+  //   동 — 맞는 일별 종가 출처가 없어 한국은행 고시를 전 영업일 값으로 당겨 쓴다 (고시 = 전일 종가 기준, USDVND 와 평균 0.02% 차)
+  dxy: { source: "cnbc-bars", symbol: ".DXY", label: "CNBC .DXY 일별 종가" },
+  eurusd: { source: "cnbc-bars", symbol: "EUR=", label: "CNBC EUR= 일별 종가" },
+  usdjpy: { source: "cnbc-bars", symbol: "JPY=", label: "CNBC JPY= 일별 종가" },
+  usdcny: { source: "pboc", label: "중국 인민은행 고시환율 (chinamoney)" },
+  usdvnd: { source: "ecos", statCode: "731Y002", itemCode1: "0000035", shiftPrev: true, label: "ECOS 731Y002 동/달러 (전 영업일로 당김 · 빈 날은 CNBC VND=)" },
 };
 
-/** 원 출처 계열에서 계산하는 계열. --set 덮어쓰기는 받는다. */
-const DERIVED = ["dxy", "usdcny"];
+/**
+ * 블룸버그에서 확인한 값으로 고정하는 날짜 — 환율표의 비교 시점(전쟁직전 2026-02-27).
+ * 공개 출처는 블룸버그와 하루치 값이 조금씩 다르고(동은 평균 0.02%, 그날은 18동), 비교 시점은 매주 같은 값이 쓰이므로
+ * 사용자의 블룸버그 엑셀(documents/금융외환 시장 모니터링2.xlsx, Risk2 시트 24행)의 값을 그대로 쓴다. 출처 값보다 이 값이 이긴다.
+ */
+const BLOOMBERG_PINS = {
+  usdkrw: { "2026-02-27": 1440.2 },
+  dxy: { "2026-02-27": 97.608 },
+  eurusd: { "2026-02-27": 1.1812 },
+  usdjpy: { "2026-02-27": 156.05 },
+  usdcny: { "2026-02-27": 6.9228 },
+  // 2026-11-27 은 사용자가 블룸버그에서 확인해 알려 준 값(2026-11-30) — 한국은행 고시로는 25,836.5 였다
+  usdvnd: { "2026-02-27": 26058, "2026-11-27": 25835 },
+};
+
+/** 원 출처 계열에서 계산하는 계열 — 지금은 없다 (달러인덱스·위안도 원 출처에서 바로 받는다) */
+const DERIVED = [];
 
 // ───────────────────────── 인자 ─────────────────────────
 
@@ -196,7 +218,14 @@ function entryFor(cache, id) {
   const entry = (cache.series[id] ??= { points: [], overrides: {} });
   entry.points ??= [];
   entry.overrides ??= {};
-  if (id in RAW) entry.source = RAW[id].label;
+  if (id in RAW) {
+    // 출처가 바뀐 계열은 옛 값을 버리고 처음부터 다시 받는다 (다른 종류의 값이 섞이지 않게)
+    if (entry.source && entry.source !== RAW[id].label && !entry.source.startsWith(RAW[id].label)) {
+      entry.points = [];
+      entry.overrides = {};
+    }
+    entry.source = RAW[id].label;
+  }
   return entry;
 }
 
@@ -253,9 +282,17 @@ async function fetchEcos({ statCode, itemCode1 }, since, until) {
  * 오늘 날짜는 넣지 않는다 — 장중치일 수 있고, 오늘은 실행 시점 시세가 맡는다.
  */
 const SUPPLEMENTS = {
-  ust10: { label: "재무부 금리표", fetch: (since, today) => fetchTreasury10y(since, shiftDays(today, -1)) },
   kospi: { label: "네이버 일별", fetch: () => fetchNaverIndexHistory("KOSPI") },
+  // 한국 휴일 다음 날에는 고시가 없어 그 전 영업일(예: 2/27) 값이 빈다 — 그런 날만 CNBC 일별 종가로 메운다
+  usdvnd: { label: "CNBC VND=", fetch: (since) => fetchCnbcDailyCloses("VND=", since) },
 };
+
+/** 직전 평일 (월요일이면 금요일) */
+function previousWeekday(date) {
+  let day = shiftDays(date, -1);
+  while ([0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) day = shiftDays(day, -1);
+  return day;
+}
 
 /** 계열 하나를 캐시에 이어 받는다. 실패해도 캐시는 남긴다. */
 async function refresh(cache, id, keepFrom, today) {
@@ -266,7 +303,27 @@ async function refresh(cache, id, keepFrom, today) {
 
   let note = "";
   try {
-    const fresh = def.source === "fred" ? await fetchFred(def.seriesId, since) : await fetchEcos(def, since, today);
+    if (def.source === "yahoo-wti") {
+      // 한 계약의 이력을 통째로 바꿔 넣는다 — 근월물이 바뀐 날에는 과거 값도 모두 새 계약의 것이 된다
+      const { contract, points } = await fetchWtiActiveHistory(keepFrom);
+      const changed = entry.contract && entry.contract !== contract.symbol;
+      entry.points = points.filter((p) => p.date < today);
+      entry.contract = contract.symbol;
+      entry.source = `${def.label} ${contract.symbol}`;
+      entry.fetchedAt = new Date().toISOString();
+      delete entry.error;
+      return `✓ ${contract.name}물 ${entry.points.length}건${changed ? " (근월물이 바뀌어 이력 전체 교체)" : ""}`;
+    }
+    const fresh =
+      def.source === "fred"
+        ? await fetchFred(def.seriesId, since)
+        : def.source === "cnbc-bars"
+          ? await fetchCnbcDailyCloses(def.symbol, since)
+          : def.source === "pboc"
+            ? await fetchPbocUsdCny(since, today)
+            : await fetchEcos(def, since, today);
+    // 한국은행 고시(08:30)는 전 영업일 종가 기준이다 — 블룸버그 종가의 날짜와 맞추려고 하루 당긴다
+    if (def.shiftPrev) for (const point of fresh) point.date = previousWeekday(point.date);
     const supplement = SUPPLEMENTS[id];
     if (supplement) {
       try {
@@ -297,49 +354,8 @@ async function refresh(cache, id, keepFrom, today) {
   }
 }
 
-// ───────────────────────── 파생 계열 ─────────────────────────
-
 function round(value, digits) {
   return Number(value.toFixed(digits));
-}
-
-/** 날짜가 모두 있는 날만 계산한다 */
-function combine(seriesList, compute, digits) {
-  const [first, ...rest] = seriesList;
-  const maps = rest.map((points) => new Map(points.map((p) => [p.date, p.value])));
-  const out = [];
-  for (const point of first) {
-    const values = [point.value];
-    let complete = true;
-    for (const map of maps) {
-      const value = map.get(point.date);
-      if (value === undefined) {
-        complete = false;
-        break;
-      }
-      values.push(value);
-    }
-    if (complete) out.push({ date: point.date, value: round(compute(values), digits) });
-  }
-  return out;
-}
-
-function deriveSeries(cache) {
-  const eff = (id) => effectivePoints(entryFor(cache, id));
-  const keys = Object.keys(DXY_WEIGHTS);
-  const dxy = combine(
-    keys.map((key) => eff(key)),
-    (values) => dollarIndex(Object.fromEntries(keys.map((key, i) => [key, values[i]]))),
-    3
-  );
-  const usdcny = combine([eff("usdkrw"), eff("cnykrw")], ([krw, cny]) => krw / cny, 4);
-
-  const dxyEntry = entryFor(cache, "dxy");
-  dxyEntry.source = "ICE 산식 · ECOS 731Y002 6개 통화";
-  dxyEntry.points = dxy;
-  const cnyEntry = entryFor(cache, "usdcny");
-  cnyEntry.source = "원/달러 ÷ 원/위안 (ECOS 731Y001)";
-  cnyEntry.points = usdcny;
 }
 
 // ───────────────────────── 표 ─────────────────────────
@@ -386,6 +402,14 @@ async function main() {
     }
   }
 
+  // 블룸버그에서 확인한 비교 시점 값으로 고정한다
+  for (const [id, pins] of Object.entries(BLOOMBERG_PINS)) {
+    const entry = entryFor(cache, id);
+    const byDate = new Map(entry.points.map((p) => [p.date, p.value]));
+    for (const [date, value] of Object.entries(pins)) byDate.set(date, value);
+    entry.points = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ date, value }));
+  }
+
   // 출처에 올라온 날짜의 덮어쓰기는 지운다 (출처가 이긴다)
   for (const id of Object.keys(cache.series)) {
     const entry = entryFor(cache, id);
@@ -393,14 +417,14 @@ async function main() {
     for (const date of Object.keys(entry.overrides)) if (have.has(date)) delete entry.overrides[date];
   }
 
-  deriveSeries(cache);
 
   // ── 실행 시점 시세 (기준일이 오늘일 때만 — 과거 기준일을 다시 만들 땐 집계치만) ──
   const liveWanted = asOf === today && !offline && !noLive;
   let live = { quotes: {}, errors: {}, fetchedAt: null };
   if (liveWanted) {
     // 국고채 3년은 차트에 없지만 각주 기준(스냅샷)에 들어간다
-    const ids = [...new Set([...CHART_SPECS.map((spec) => spec.id), ...Object.values(FX_SERIES), "ktb3"])];
+    // 시세 출처가 없는 계열(동)은 이력의 마지막 값이 최근치다
+    const ids = [...new Set([...CHART_SPECS.map((spec) => spec.id), ...Object.values(FX_SERIES), "ktb3"])].filter((id) => LIVE_SOURCES[id]);
     live = await fetchLiveQuotes(ids);
 
     // 뉴욕 마감(16:00 ET) 뒤의 S&P500 시세는 그날 종가 — FRED 가 이틀 늦으므로 덮어쓰기(출처가 올라오면 출처가 이긴다)로
@@ -493,7 +517,7 @@ async function main() {
       } | ${changePct === null ? "-" : formatSignedPct(changePct, 1, "%")} | ${previousPct === null ? "-" : formatSignedPct(previousPct, 1, "%")} |`
     );
     if (!latest) warnings.push(`환율표 ${spec.label}: 자료 없음 (${entry.error ?? "계산 불가"})`);
-    else if (liveWanted && !liveInfo) {
+    else if (liveWanted && !liveInfo && LIVE_SOURCES[FX_SERIES[spec.id]]) {
       warnings.push(`환율표 ${spec.label}: 실시간 시세를 못 받아 집계치(${latest.date})를 씁니다 — ${live.errors[FX_SERIES[spec.id]] ?? "원인 불명"}`);
     }
     return {

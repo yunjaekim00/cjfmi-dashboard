@@ -43,6 +43,8 @@ next-env.d.ts
 
 # 참고 보고서(Word) 원본과 Word 가 여는 동안 만드는 임시 잠금 파일(~$…docx)
 *.docx
+# 예외: "워드 파일로 내려받기"(/api/weekly/docx)가 읽는 양식 — 없으면 배포 서버에서 내려받기가 실패한다
+!documents/weekly-report-template.docx
 ~$*
 
 # 서체: 실제로 쓰는 CJ ONLYONE 300(본문)·400(차트 제목) 만 올린다 (다른 굵기도 쓰게 되면 아래에 !fonts/…/CJ_ONLYONE_500.ttf 식으로 추가)

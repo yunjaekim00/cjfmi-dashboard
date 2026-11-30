@@ -53,8 +53,22 @@ function run(text: string, color: string, small = false): string {
   );
 }
 
-/** 요약문 한 문장 → 글자 조각들. {{강조}} 는 파랑, 괄호 안 보충 수치는 작은 글씨. */
+/**
+ * 요약문 한 문장 → 글자 조각들. {{강조}} 는 파랑, 괄호 안 보충 수치는 작은 글씨.
+ * 세미콜론 뒤의 하위 문장(덧붙임)은 샘플 보고서(261111)처럼 **줄을 바꿔 "; …" 를 11pt 보통 굵기**로 따로 쓴다.
+ */
 function sentenceRuns(text: string): string {
+  const cut = text.indexOf(";");
+  if (cut < 0) return mainRuns(text);
+  const addendum = text
+    .slice(cut + 1)
+    .trim()
+    .replace(/\{\{|\}\}/g, "");
+  const lineBreak = `<w:r><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:br/></w:r>`;
+  return mainRuns(text.slice(0, cut).trim()) + (addendum ? lineBreak + run(`; ${addendum}`, BLACK, true) : "");
+}
+
+function mainRuns(text: string): string {
   return text
     .split(/(\{\{[\s\S]*?\}\})/)
     .map((part) => {

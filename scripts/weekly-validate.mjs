@@ -122,40 +122,58 @@ const emWidth = (text) =>
 // 예외: [시장반응] headline 은 반드시 한 줄 (사용자 지시, 2026-11-23)
 const LINE_EM = 42;
 const ITEM_MAX_EM = 74;
-/** 분야 문장의 덧붙임 — "…{{등락}}; 韓 정부, …" 처럼 세미콜론 뒤에 붙는 보충 문장 (한 줄을 더 차지한다) */
-const HAS_ADDENDUM = brief.reaction.items.some((it) => it.text.includes(";"));
+/**
+ * 하위 문장(덧붙임) — "…{{등락}}; 韓 정부, …" 처럼 세미콜론 뒤에 붙는 한 줄. 매주 주간이슈 headline 이나 분야 문장 가운데
+ * 딱 한 곳에 꼭 넣는다 (사용자 지시, 2026-11-30 — 지표 수치 등 꼭 필요한 추가 정보). [시장반응] headline 은 무조건 한 줄이다.
+ */
+const mainOf = (text) => text.split(";")[0].trim();
+const addendumOf = (text) => (text.includes(";") ? text.slice(text.indexOf(";") + 1).trim() : "");
+// 덧붙임은 11pt 라 본문(13pt)보다 한 줄에 더 들어간다 — 분야 문장 한 줄 37.5em × 13/11 ≈ 44em 에서 여유를 둔다
+const ADDENDUM_MAX_EM = 42;
+const addendumHosts = [["issue.headline", brief.issue.headline], ...brief.reaction.items.map((it) => [`reaction.items(${it.category})`, it.text])].filter(
+  ([, text]) => text.includes(";")
+);
+if (addendumHosts.length === 0)
+  warnings.push("하위 문장(덧붙임)이 없습니다 — 주간이슈나 분야 문장 한 곳에 꼭 필요한 추가 정보(지표 수치 등)를 세미콜론 뒤 한 줄로 붙입니다");
+if (addendumHosts.length > 1) warnings.push(`하위 문장(덧붙임)이 ${addendumHosts.length}곳에 있습니다 (${addendumHosts.map(([w]) => w).join(", ")}) — 한 곳에만`);
+for (const [where, text] of addendumHosts) {
+  const add = addendumOf(text);
+  const em = emWidth(add);
+  if (em > ADDENDUM_MAX_EM) warnings.push(`${where}: 덧붙임이 한 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > ${ADDENDUM_MAX_EM}em)`);
+  if (em < 12) warnings.push(`${where}: 덧붙임이 너무 짧습니다 (폭 ${em.toFixed(0)}em) — 한 줄을 채울 만큼의 추가 정보를`);
+  if (/{{/.test(add)) warnings.push(`${where}: 덧붙임에는 {{강조}}를 붙이지 않습니다`);
+  if ((text.match(/;/g) ?? []).length > 1) warnings.push(`${where}: 세미콜론은 한 번만 — 덧붙임은 한 줄입니다`);
+}
 for (const [where, text] of lines) {
-  const em = emWidth(text);
+  const em = emWidth(mainOf(text));
   if (where === "outlook") {
     if (em > LINE_EM) warnings.push(`${where}: 한 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > ${LINE_EM}em) — 차주 전망은 반드시 한 줄`);
   } else if (where === "reaction.headline") {
-    // 보고서 한 장이 꽉 차야 한다 (사용자 지시, 2026-11-24): 분야 문장에 덧붙임(세미콜론 뒤 보충 문장)이 있으면 그만큼 줄이 늘므로
-    // [시장반응]은 한 줄, 없으면 두 줄로 써서 요약 상자를 채운다
-    if (HAS_ADDENDUM && em > LINE_EM) warnings.push(`${where}: 한 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em) — 분야 문장에 덧붙임(;)이 있는 주에는 [시장반응]을 한 줄로`);
-    if (!HAS_ADDENDUM && em <= LINE_EM) warnings.push(`${where}: 한 줄입니다 (폭 ${em.toFixed(0)}em) — 덧붙임(;)이 없는 주에는 두 줄(44~76em)로 써야 보고서 한 장이 찹니다`);
-    if (em > 76) warnings.push(`${where}: 두 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > 76em)`);
+    if (em > LINE_EM) warnings.push(`${where}: 한 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > ${LINE_EM}em) — [시장반응]은 무조건 한 줄`);
+    if (text.includes(";")) warnings.push(`${where}: [시장반응]에는 덧붙임을 붙이지 않습니다 — 주간이슈나 분야 문장에`);
+  } else if (where === "issue.headline" && em > 77.5) {
+    // 워드 요약 상자에서 잰 값(2026-11-25): 77.2em 은 두 줄, 79.5em 은 세 줄이 되어 보고서가 두 장으로 넘어갔다
+    warnings.push(`${where}: 워드 보고서에서 두 줄을 넘을 듯합니다 (폭 ${em.toFixed(1)}em > 77.5em) — 세 줄이 되면 보고서가 두 장이 됩니다`);
   } else if (em <= LINE_EM + 8) warnings.push(`${where}: 한 줄 분량입니다 (폭 ${em.toFixed(0)}em) — 날짜·주체·수치·경과를 넣어 두 줄 분량(50~84em)으로`);
   // 시장반응 items 는 워드 보고서(/api/weekly/docx)의 요약 상자에서 "(원자재) " 같은 머리말과 내어쓰기만큼 줄이 짧다 —
-  // 74em 을 넘으면 세 줄이 된다 (2026-11-24 양식으로 잰 값: 73.7em 은 두 줄, 75.9em 은 세 줄)
-  else if (where.startsWith("reaction.items") && text.includes(";")) {
-    // 덧붙임이 있는 문장은 세 줄까지 (본문 두 줄 + 덧붙임 한 줄)
-    if (em > ITEM_MAX_EM + 38) warnings.push(`${where}: 덧붙임 포함 세 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em)`);
-  } else if (where.startsWith("reaction.items") && em > ITEM_MAX_EM)
+  // 74em 을 넘으면 세 줄이 된다 (2026-11-24 양식으로 잰 값: 73.7em 은 두 줄, 75.9em 은 세 줄). 덧붙임은 따로 잰다.
+  else if (where.startsWith("reaction.items") && em > ITEM_MAX_EM)
     warnings.push(`${where}: 워드 보고서에서 두 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > ${ITEM_MAX_EM}em)`);
   else if (em > LINE_EM * 2) warnings.push(`${where}: 두 줄을 넘을 듯합니다 (폭 ${em.toFixed(0)}em > ${LINE_EM * 2}em)`);
 }
-// 워드 보고서 요약 상자는 12줄이 차야 한 장에 빈 줄이 없다 — 주간이슈 2 + 시장반응 1~2 + 분야 4문장 × 2(덧붙임이 있으면 +1)
+// 워드 보고서 요약 상자는 12줄이 차야 한 장에 빈 줄이 없다 — 주간이슈 2 + 시장반응 1 + 분야 4문장 × 2 + 덧붙임 1
 {
-  const linesOf = (text, perLine) => Math.max(1, Math.ceil(emWidth(text) / perLine));
+  const linesOf = (text, perLine) => Math.max(1, Math.ceil(emWidth(mainOf(text)) / perLine)) + (text.includes(";") ? 1 : 0);
   const total =
     linesOf(brief.issue.headline, 40) +
     linesOf(brief.reaction.headline, LINE_EM) +
     brief.reaction.items.reduce((sum, it) => sum + linesOf(it.text, 37.5), 0);
-  if (total !== 12) warnings.push(`요약 상자가 약 ${total}줄입니다 — 워드 보고서 한 장이 꽉 차려면 12줄 (주간이슈 2 · 시장반응 ${HAS_ADDENDUM ? 1 : 2} · 분야 문장 ${HAS_ADDENDUM ? 9 : 8})`);
+  if (total !== 12) warnings.push(`요약 상자가 약 ${total}줄입니다 — 워드 보고서 한 장이 꽉 차려면 12줄 (주간이슈 2 · 시장반응 1 · 분야 문장 8 · 덧붙임 1)`);
 }
 // 한 문장 안에서 같은 낱말을 되풀이하지 않는다 (사용자 지시, 2026-11-23) — 끝의 조사를 떼고 두 글자 이상 한글 낱말을 센다
 const PARTICLE = /(에서는|에서도|에서|에는|에도|으로|까지|부터|은|는|이|가|을|를|의|에|도|와|과|로)$/;
-for (const [where, text] of lines) {
+// 하위 문장(덧붙임)은 별도 문장이므로 본문과 따로 센다
+for (const [where, text] of lines.flatMap(([w, t]) => (t.includes(";") ? [[w, mainOf(t)], [`${w} 덧붙임`, addendumOf(t)]] : [[w, t]]))) {
   const counts = new Map();
   for (const token of strip(text).match(/[가-힣]{2,}/g) ?? []) {
     const stem = token.length > 2 ? token.replace(PARTICLE, "") : token;
@@ -170,7 +188,8 @@ const WEEKLY_CHANGE = /(주간|전주)\s*(比|대비)?\s*[+−-]?\d|[(,]\s*[+−
 // %·bp·원·달러·$ 가 붙은 수, "5,000선"·"85달러대"·"1,330원대", 천 단위 콤마 수(7,417). 19개월·4분기·170만배럴·13일 같은 원인·날짜 수치는 걸리지 않는다.
 const INDICATOR_LEVEL = /\d[\d,]*(?:\.\d+)?\s*(?:%|bp|원|달러|\$)|\d[\d,]*(?:\.\d+)?(?:선|대)(?![가-힣])|\d{1,3}(?:,\d{3})+/;
 for (const it of brief.reaction.items) {
-  const text = strip(it.text);
+  // 덧붙임(세미콜론 뒤)에는 지표 수치를 써도 된다 (사용자 지시, 2026-11-30) — 본문만 본다
+  const text = strip(mainOf(it.text));
   const hit = text.match(WEEKLY_CHANGE);
   if (hit) warnings.push(`reaction.items(${it.category}): "${hit[0]}" — 주간 변동폭은 적지 않습니다 (차트·표에 있음). 방향과 배경만`);
   const level = text.match(INDICATOR_LEVEL);
@@ -221,6 +240,21 @@ const INDICATOR_WORDS = /(10년물|2년물|3년물|국고채|S&P ?500|KOSPI|코�
 for (const [where, text] of [["issue.headline", brief.issue.headline], ...brief.issue.points.map((t, i) => [`issue.points[${i}]`, t])]) {
   const hit = strip(text).match(INDICATOR_WORDS);
   if (hit) warnings.push(`${where}: "${hit[0]}" — 지표 동향은 [시장반응]에만 씁니다. 주간이슈에는 이슈와 그 근거만`);
+}
+// 주간이슈에는 가격의 등락 현황을 쓰지 않는다 (사용자 지시, 2026-11-30) — 지표뿐 아니라 업종·종목·지수의 움직임도 [시장반응]의 몫이다.
+// 가격 대상(株·주가·증시·지수·시장금리·환율·유가)과 등락어가 같은 절(쉼표 사이)에 함께 있으면 경고한다.
+// "기준금리 인상", "물가 오름세 강화"는 가격 등락이 아니라 걸리지 않는다.
+const PRICE_SUBJECT = /(株|주가|증시|지수|주식시장|시장금리|국채금리|환율|유가|원화|달러화|엔화)/;
+const PRICE_MOVE = /(급락|급등|폭락|폭등|급등락|반등|반락|약세|강세|조정|하락|상승|랠리|보합|낙폭|오름폭|최고치|최저)/;
+for (const [where, text] of [["issue.headline", brief.issue.headline], ...brief.issue.points.map((t, i) => [`issue.points[${i}]`, t])]) {
+  for (const clause of strip(text).split(/[,，;]/)) {
+    const subject = clause.match(PRICE_SUBJECT);
+    const move = clause.match(PRICE_MOVE);
+    if (subject && move) {
+      warnings.push(`${where}: "${subject[0]} … ${move[0]}" — 주간이슈에는 등락 현황을 쓰지 않습니다(업종·종목·지수 포함). 등락은 [시장반응]에만`);
+      break;
+    }
+  }
 }
 if (brief.sources.length < 3) warnings.push(`sources 가 ${brief.sources.length}건 — 4~8건을 권장합니다`);
 if (brief.reaction.items.map((it) => it.category).join() !== CATEGORIES.join()) {

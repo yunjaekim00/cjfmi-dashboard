@@ -2,6 +2,7 @@ import { strToU8, zipSync } from "fflate";
 
 import {
   CHART_SPECS,
+  FX_SERIES,
   FX_SPECS,
   annotationBelow,
   formatKstTime,
@@ -14,6 +15,7 @@ import {
   yScale,
   type ChartSpec,
   type MarketChart,
+  type MarketPoint,
   type WeeklyMarket,
 } from "@/lib/market-shared";
 
@@ -592,8 +594,8 @@ function reportSheetXml(market: WeeklyMarket, placed: Placed[]): string {
     `기준일 ${market.asOf} (창 ${market.windowStart} ~ ${market.asOf}) · 생성 ${market.generatedAt.slice(0, 16).replace("T", " ")} UTC${
       market.liveAt ? ` · 최근치는 ${formatKstTime(market.liveAt)} KST 시세(CNBC 시세 · 네이버 금융)` : ""
     }`,
-    "1년 이력: FRED(S&P500 · 美 10년물 · WTI 쿠싱 현물), 한국은행 ECOS(KOSPI · 국고채 10년 · 환율 매매기준율), 美 10년물은 재무부 일별 금리표로 보충. WTI 최근치는 선물 근월물.",
-    `환율표 비교 시점 값은 한국은행 고시(08:30) 기준, 달러인덱스 비교 시점은 ICE 산식으로 계산, 위안은 원/달러 ÷ 원/위안 교차환율. 전주比와 환율표 직전보고일比는 ${
+    "1년 이력: FRED(S&P500), CNBC 일별 종가(美 10년물), 한국은행 ECOS(KOSPI · 국고채 10년 · 원달러 종가), WTI 는 선물 활성 계약(Yahoo).",
+    `환율표의 달러인덱스·유로·엔은 CNBC 일별 종가(뉴욕 마감), 위안은 중국 인민은행 고시환율, 동은 한국은행 고시(전 영업일 기준). 전주比와 환율표 직전보고일比는 ${
       market.compareBase ? `${market.compareBase.label} 대비` : "각각 지난주 같은 요일 대비 · 기준 없음"
     }(금리는 %p).`,
     ...(overridden.length ? [`출처 집계 전 종가(CNBC 마감 시세·기사): ${overridden.join(", ")}`] : []),
@@ -663,6 +665,60 @@ function dataSheetXml(market: WeeklyMarket): string {
   );
 }
 
+const FX_SHEET = "환율 데이터";
+/** 환율 시트의 열 머리 — 환율표 통화 순서 그대로 */
+const FX_COLUMN_UNIT: Record<string, string> = {
+  krw: "원/달러",
+  dxy: "달러인덱스",
+  eur: "달러/유로",
+  jpy: "엔/달러",
+  cny: "위안/달러, 인민은행 고시",
+  vnd: "동/달러",
+};
+
+/**
+ * 환율표 통화 6개의 일별 시계열(차트와 같은 최근 1년) — 날짜 한 열에 통화별 값을 나란히 놓는다.
+ * 원화는 차트 점, 나머지는 이력 캐시(fxHistory)에서 오고, 마지막 줄은 환율표의 최근치(내려받는 시점 시세)다.
+ */
+function fxSheetXml(market: WeeklyMarket, fxHistory: Record<string, MarketPoint[]>): string {
+  const krwChart = market.charts.find((chart) => chart.id === FX_SERIES.krw);
+  const columns = FX_SPECS.map((spec) => {
+    const seriesId = FX_SERIES[spec.id];
+    const points = spec.id === "krw" ? (krwChart?.points ?? []) : (fxHistory[seriesId] ?? []);
+    const byDate = new Map(points.filter((p) => p.date >= market.windowStart && p.date <= market.asOf).map((p) => [p.date, p.value]));
+    const latest = market.fx.items.find((item) => item.id === spec.id)?.latest;
+    if (latest && latest.date <= market.asOf) byDate.set(latest.date, latest.value);
+    return { spec, byDate };
+  });
+  const dates = [...new Set(columns.flatMap((c) => [...c.byDate.keys()]))].sort();
+
+  const rows: string[] = [];
+  rows.push(
+    `<row r="1">${cellText("A1", "날짜", STYLE.dataHead)}${columns
+      .map(({ spec }, i) => cellText(`${col(i + 1)}1`, `${spec.label} (${FX_COLUMN_UNIT[spec.id] ?? ""})`, STYLE.dataHead))
+      .join("")}</row>`
+  );
+  dates.forEach((date, r) => {
+    const cells = columns
+      .map(({ byDate }, i) => {
+        const value = byDate.get(date);
+        return value === undefined ? "" : cellNumber(`${col(i + 1)}${r + 2}`, value, STYLE.normal);
+      })
+      .join("");
+    rows.push(`<row r="${r + 2}">${cellNumber(`A${r + 2}`, serial(date), STYLE.date)}${cells}</row>`);
+  });
+
+  return (
+    XML +
+    `<worksheet xmlns="${NS_MAIN}">` +
+    `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+    `<sheetFormatPr defaultRowHeight="15"/>` +
+    `<cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="${columns.length + 1}" width="26" customWidth="1"/></cols>` +
+    `<sheetData>${rows.join("")}</sheetData>` +
+    `</worksheet>`
+  );
+}
+
 // ───────────────────────── 패키지 ─────────────────────────
 
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -677,7 +733,10 @@ function rels(entries: Array<{ id: string; type: string; target: string }>): str
   );
 }
 
-export function buildMarketWorkbook(market: WeeklyMarket): Uint8Array {
+/**
+ * @param fxHistory 환율표 계열(달러인덱스·유로·엔·위안·동)의 일별 이력 — 주면 "환율 데이터" 시트가 붙는다 (lib/market.ts 의 fxRecentCloses)
+ */
+export function buildMarketWorkbook(market: WeeklyMarket, fxHistory?: Record<string, MarketPoint[]>): Uint8Array {
   const chartById = new Map(market.charts.map((chart) => [chart.id, chart]));
   const placed: Placed[] = [];
   CHART_SPECS.forEach((spec, index) => {
@@ -701,6 +760,9 @@ export function buildMarketWorkbook(market: WeeklyMarket): Uint8Array {
       `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
       `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
       `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+      (fxHistory
+        ? `<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+        : "") +
       `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
       (placed.length
         ? `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`
@@ -746,7 +808,7 @@ export function buildMarketWorkbook(market: WeeklyMarket): Uint8Array {
     "xl/workbook.xml",
     XML +
       `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}"><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14000"/></bookViews>` +
-      `<sheets><sheet name="${esc(reportSheet)}" sheetId="1" r:id="rId1"/><sheet name="${esc(DATA_SHEET)}" sheetId="2" r:id="rId2"/></sheets>` +
+      `<sheets><sheet name="${esc(reportSheet)}" sheetId="1" r:id="rId1"/><sheet name="${esc(DATA_SHEET)}" sheetId="2" r:id="rId2"/>${fxHistory ? `<sheet name="${esc(FX_SHEET)}" sheetId="3" r:id="rId4"/>` : ""}</sheets>` +
       `</workbook>`
   );
   add(
@@ -755,11 +817,13 @@ export function buildMarketWorkbook(market: WeeklyMarket): Uint8Array {
       { id: "rId1", type: `${REL}/worksheet`, target: "worksheets/sheet1.xml" },
       { id: "rId2", type: `${REL}/worksheet`, target: "worksheets/sheet2.xml" },
       { id: "rId3", type: `${REL}/styles`, target: "styles.xml" },
+      ...(fxHistory ? [{ id: "rId4", type: `${REL}/worksheet`, target: "worksheets/sheet3.xml" }] : []),
     ])
   );
   add("xl/styles.xml", stylesXml());
   add("xl/worksheets/sheet1.xml", reportSheetXml(market, placed));
   add("xl/worksheets/sheet2.xml", dataSheetXml(market));
+  if (fxHistory) add("xl/worksheets/sheet3.xml", fxSheetXml(market, fxHistory));
 
   if (placed.length) {
     add("xl/worksheets/_rels/sheet1.xml.rels", rels([{ id: "rId1", type: `${REL}/drawing`, target: "../drawings/drawing1.xml" }]));

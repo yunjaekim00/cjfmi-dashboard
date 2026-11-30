@@ -1,0 +1,1063 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { StatusNotice } from "@/components/StatusNotice";
+import type {
+  BriefBlock,
+  BriefChart,
+  BriefInsight,
+  BriefKpi,
+  BriefOtherRow,
+  BriefSection,
+  BriefTone,
+  BriefView,
+  ConsumptionBrief as BriefData,
+} from "@/lib/consumption-brief-types";
+import { formatShortDate } from "@/lib/format";
+
+/*
+ * "4. 국내 소비동향"의 브리핑 화면 — 서버가 만든 해석(lib/consumption-brief.ts)을 그린다. 주간 · 월간 · 분기 세 벌.
+ *
+ * 생김새는 "3. 주간 모니터링" 보고서와 한 식구로 맞췄다(사용자 지시, 2026-11-30: 참고한 실적 브리핑 화면과 너무 닮지 않게,
+ * 서체는 주간 모니터링의 것). 그래서
+ *   서체 CJ ONLYONE · 글은 검정, 꼬리표([최근 흐름])만 보고서의 파랑(#0000CC) · 수치는 증가 빨강/감소 파랑
+ *   구간은 색 띠 없이 번호와 굵은 밑줄 · 요약은 "⇨" 한 줄 · 해석은 색 상자가 아니라 "·" 개조식 줄
+ *   차트는 왼쪽, 글은 오른쪽 · 막대는 연회색, 최근 값만 청록 · 견주는 선은 파랑/주황
+ * 차트는 값이 몇 개 안 돼 SVG 로 직접 그린다(값 라벨을 막대 위에 적는다).
+ */
+
+type State =
+  | { status: "loading"; data: BriefData | null }
+  | { status: "ready"; data: BriefData }
+  | { status: "error"; data: BriefData | null; error: string };
+
+/** 탭을 오가도 다시 받지 않게 모듈에 들고 있는다 (서버도 6시간 캐시) */
+let cached: BriefData | null = null;
+
+function useBrief() {
+  const [state, setState] = useState<State>(
+    cached
+      ? { status: "ready", data: cached }
+      : { status: "loading", data: null },
+  );
+
+  const load = useCallback(async (force: boolean, signal?: AbortSignal) => {
+    setState((previous) => ({ status: "loading", data: previous.data }));
+    try {
+      const res = await fetch(
+        force ? "/api/consumption/brief?refresh=1" : "/api/consumption/brief",
+        { cache: "no-store", signal },
+      );
+      const body = (await res.json().catch(() => null)) as
+        BriefData | { error?: string } | null;
+      if (!res.ok || !body || !("fetchedAt" in body)) {
+        throw new Error(
+          body && "error" in body && body.error
+            ? body.error
+            : `서버 응답 오류 (HTTP ${res.status})`,
+        );
+      }
+      cached = body;
+      setState({ status: "ready", data: body });
+    } catch (cause) {
+      if (signal?.aborted) return;
+      setState((previous) => ({
+        status: "error",
+        data: previous.data,
+        error:
+          cause instanceof Error
+            ? cause.message
+            : "브리핑을 불러오지 못했습니다.",
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (cached) return;
+    const controller = new AbortController();
+    void load(false, controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  return { state, reload: () => void load(true) };
+}
+
+/** 보고서의 강조 파랑 — "3. 주간 모니터링"의 [주간이슈] 라벨과 같은 색 */
+const REPORT_BLUE = "#0000cc";
+/* 글은 짙은 남회색, 꼬리표는 짙은 청록 — 검정 일색이 우울해 보인다는 지적(사용자, 2026-11-30)으로 밝혔다 */
+const INK = "#1f2a37";
+const TAG = "#0f766e";
+const ACCENT = "#1f9e8c";
+/* 막대는 밝게 — 어둡다는 지적(사용자, 2026-11-30)에 따라 연회색 막대에 최근 값만 청록으로 */
+const BAR = "#e3e7ee";
+const BAR_LAST = "#5fb3a8";
+const AXIS = "#9ca3af";
+const LINE_COLORS = [REPORT_BLUE, "#d97706", "#6b7280"];
+
+const TONE_COLOR: Record<BriefTone, string> = {
+  up: "var(--up)",
+  down: "var(--down)",
+  flat: INK,
+};
+const TONE_MARK: Record<BriefTone, string> = { up: "▲", down: "▼", flat: "" };
+const valueColor = (value: number | null) =>
+  value === null || value === 0
+    ? "var(--ink-2)"
+    : value > 0
+      ? "var(--up)"
+      : "var(--down)";
+const signed = (value: number | null) =>
+  value === null
+    ? "—"
+    : `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)}`;
+
+export type BriefMode = "weekly" | "monthly" | "quarterly";
+const MODE_LABEL: Record<BriefMode, string> = {
+  weekly: "주간",
+  monthly: "월간",
+  quarterly: "분기",
+};
+
+export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
+  const { state, reload } = useBrief();
+  // 달·분기 버튼으로 고른 기간 — 고르지 않았으면 가장 최근 기간
+  const [picked, setPicked] = useState<Partial<Record<BriefMode, string>>>({});
+
+  if (!state.data) {
+    if (state.status === "error") {
+      return (
+        <div className="cb flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-5 py-6">
+          <p className="text-[13px]">
+            소비동향 브리핑을 불러오지 못했습니다 — {state.error}
+          </p>
+          <button
+            type="button"
+            onClick={reload}
+            className="rounded-md border border-line bg-card px-3 py-1 text-[12px] hover:bg-[#f1f1f1]"
+          >
+            다시 시도
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div
+        className="cb rounded-2xl border border-line bg-card px-5 py-6"
+        aria-busy
+      >
+        <p className="text-[13px]">
+          소매판매·서비스업생산·카드 이용금액·민간소비 자료를 모아 최근 동향을
+          정리하는 중입니다…
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div
+              key={i}
+              className="h-[150px] animate-pulse rounded-xl bg-[#ececec]"
+            />
+          ))}
+        </div>
+        <p className="mt-3 text-[12px] text-muted">
+          처음에는 20초쯤 걸립니다. 받은 뒤에는 6시간 동안 바로 열립니다.
+        </p>
+      </div>
+    );
+  }
+
+  const data = state.data;
+  const periodViews =
+    mode === "monthly"
+      ? (data.monthlyViews ?? [])
+      : mode === "quarterly"
+        ? (data.quarterlyViews ?? [])
+        : [];
+  const pickedView = periodViews.find((item) => item.key === picked[mode]);
+  const view = pickedView?.view ?? data[mode];
+  const activeKey = pickedView?.key ?? periodViews.at(-1)?.key ?? null;
+  const failed = data.status.filter((entry) => !entry.ok);
+
+  return (
+    <div className="cb space-y-4">
+      {state.status === "error" ? (
+        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[12px]">
+          새로 받지 못했습니다 — {state.error}
+        </p>
+      ) : null}
+      {data.stale ? (
+        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[12px]">
+          {data.stale}
+        </p>
+      ) : null}
+      {failed.length ? <StatusNotice status={failed} /> : null}
+
+      {view ? (
+        <div className="cb-layout">
+          <SideNav view={view} />
+          <article className="cb-sheet min-w-0">
+            <header className="cb-title cb-anchor" id="cb-top">
+              <div>
+                <p className="text-[12px] text-ink-2">
+                  국내 소비동향 · {MODE_LABEL[mode]} 브리핑
+                </p>
+                <h2 className="cb-bold mt-0.5 text-[22px] leading-tight">
+                  {view.periodLabel}
+                </h2>
+              </div>
+              <p className="tabular text-right text-[12px] text-ink-2">
+                {view.basis}
+                <br />
+                {formatShortDate(data.fetchedAt.slice(0, 10))} 조회 ·{" "}
+                <button
+                  type="button"
+                  onClick={reload}
+                  disabled={state.status === "loading"}
+                  className="underline underline-offset-2 hover:text-ink disabled:opacity-50"
+                >
+                  {state.status === "loading" ? "받는 중…" : "새로 받기"}
+                </button>
+              </p>
+            </header>
+
+            {periodViews.length > 1 && activeKey ? (
+              <PeriodPicker
+                label={mode === "monthly" ? "월 선택" : "분기 선택"}
+                items={periodViews}
+                activeKey={activeKey}
+                onPick={(key) =>
+                  setPicked((previous) => ({ ...previous, [mode]: key }))
+                }
+              />
+            ) : null}
+
+            <KeyMessage view={view} />
+            <KpiStrip kpis={view.kpis} />
+            {view.sections.map((section, index) => (
+              <SectionBlock
+                key={section.id}
+                section={section}
+                number={index + 1}
+              />
+            ))}
+            <OthersTable rows={view.others} number={view.sections.length + 1} />
+            <ul className="mt-5 space-y-1 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-2">
+              {view.notes.map((note, index) => (
+                <li key={index}>※ {note}</li>
+              ))}
+            </ul>
+          </article>
+        </div>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-line bg-card px-5 py-10 text-center text-[13px] text-muted">
+          {MODE_LABEL[mode]} 브리핑을 만들 자료가 부족합니다.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 달·분기 고르기 — 버튼을 누르면 아래로 목록이 펼쳐지고, 고르면 닫힌다 (사용자 지시, 2026-11-30) */
+function PeriodPicker({
+  label,
+  items,
+  activeKey,
+  onPick,
+}: {
+  label: string;
+  items: Array<{ key: string; label: string; view: BriefView }>;
+  activeKey: string;
+  onPick: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  // 바깥을 누르거나 Esc 를 누르면 닫는다
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(event.target as Node))
+        setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const active = items.find((item) => item.key === activeKey);
+  const latestKey = items.at(-1)?.key;
+  return (
+    <div className="cb-picker" ref={boxRef}>
+      <button
+        type="button"
+        className="cb-picker-button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="cb-picker-caption">{label}</span>
+        <span className="cb-bold">
+          {active?.view.periodLabel ?? active?.label}
+        </span>
+        <span aria-hidden className="cb-picker-caret">
+          {open ? "▴" : "▾"}
+        </span>
+      </button>
+      {open ? (
+        <ul className="cb-picker-list" role="listbox" aria-label={label}>
+          {[...items].reverse().map((item) => (
+            <li
+              key={item.key}
+              role="option"
+              aria-selected={item.key === activeKey}
+            >
+              <button
+                type="button"
+                className={
+                  item.key === activeKey
+                    ? "cb-picker-item cb-picker-item-on"
+                    : "cb-picker-item"
+                }
+                onClick={() => {
+                  onPick(item.key);
+                  setOpen(false);
+                }}
+              >
+                {item.view.periodLabel}
+                {item.key === latestKey ? (
+                  <span className="cb-picker-tag">최근</span>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+const sectionAnchor = (id: string) => `cb-sec-${id}`;
+const blockAnchor = (sectionId: string, index: number) =>
+  `cb-blk-${sectionId}-${index}`;
+/** "식품 — 내식 · 외식" → "식품", "내식 — 음식료품 소매판매" → "내식" */
+const shortTitle = (title: string) =>
+  title
+    .split(" — ")[0]
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .trim();
+
+function jumpTo(id: string) {
+  document
+    .getElementById(id)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/** 왼쪽 바로가기 — 품목(구간)별(세부 목록은 두지 않는다 — 사용자 지시, 2026-11-30). 넓은 화면에서는 왼쪽에 붙어 따라오고, 좁으면 위에 가로로 놓인다 */
+function SideNav({ view }: { view: BriefView }) {
+  return (
+    <nav className="cb-nav" aria-label="품목별 바로가기">
+      <p className="cb-nav-title">바로가기</p>
+      <ul className="cb-nav-list">
+        <li>
+          <button
+            type="button"
+            className="cb-nav-item"
+            onClick={() => jumpTo("cb-top")}
+          >
+            주요 특징
+          </button>
+        </li>
+        {view.sections.map((section, index) => (
+          <li key={section.id}>
+            <button
+              type="button"
+              className="cb-nav-item"
+              onClick={() => jumpTo(sectionAnchor(section.id))}
+            >
+              <span className="cb-nav-no">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              {shortTitle(section.title)}
+            </button>
+          </li>
+        ))}
+        {view.others.length ? (
+          <li>
+            <button
+              type="button"
+              className="cb-nav-item"
+              onClick={() => jumpTo(sectionAnchor("others"))}
+            >
+              <span className="cb-nav-no">
+                {String(view.sections.length + 1).padStart(2, "0")}
+              </span>
+              그 밖의 품목
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </nav>
+  );
+}
+
+/** 요약 상자 — 주간 모니터링의 요약 상자처럼 "- [꼬리표] 문장" */
+function KeyMessage({ view }: { view: BriefView }) {
+  return (
+    <div className="cb-summary">
+      <p className="cb-bold text-[18px] leading-snug">
+        <span style={{ color: TAG }}>[주요 특징]</span> {view.headline}
+      </p>
+      <ul className="mt-2 space-y-1">
+        {view.bullets.map((bullet, index) => (
+          <li key={index} className="cb-line text-[15px]">
+            <span className="cb-bold" style={{ color: TAG }}>
+              ({bullet.tag})
+            </span>{" "}
+            {bullet.text}
+            {TONE_MARK[bullet.tone] ? (
+              <span
+                className="ml-1 text-[11px]"
+                style={{ color: TONE_COLOR[bullet.tone] }}
+              >
+                {TONE_MARK[bullet.tone]}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 지표 요약 — 한 줄짜리 띠. 칸마다 큰 숫자와 작은 막대 */
+function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
+  if (!kpis.length) return null;
+  return (
+    <div className="mt-4 grid grid-cols-1 rounded-lg border border-[#d9ebe6] bg-[#fbfdfc] sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
+      {kpis.map((kpi, index) => (
+        <div
+          key={kpi.label}
+          className={`px-3 py-3 ${index ? "xl:border-l xl:border-line" : ""}`}
+          title={`${kpi.definition} — ${kpi.source}`}
+        >
+          <div className="flex items-end gap-3">
+            <div className="min-w-0 shrink-0">
+              <p className="cb-bold text-[13px]">{kpi.label}</p>
+              <p
+                className="cb-bold tabular mt-1 text-[28px] leading-none"
+                style={{
+                  color:
+                    TONE_COLOR[kpi.tone] === INK ? INK : TONE_COLOR[kpi.tone],
+                }}
+              >
+                {kpi.value}
+              </p>
+              <p className="mt-1 text-[11px] text-ink-2">{kpi.caption}</p>
+            </div>
+            <div className="min-w-0 flex-1">
+              <MiniBars periods={kpi.periods} values={kpi.values} />
+            </div>
+          </div>
+          {kpi.footnote ? (
+            <p className="mt-2 border-t border-dotted border-[#c5d6d1] pt-1.5 text-[11px] leading-relaxed text-ink-2">
+              {kpi.footnote}
+            </p>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MiniBars({
+  periods,
+  values,
+}: {
+  periods: string[];
+  values: Array<number | null>;
+}) {
+  const width = 200;
+  const height = 92;
+  // 위아래에 값 라벨 한 줄씩, 맨 아래에 기간 글자 한 줄 — 서로 겹치지 않게 자리를 따로 잡는다
+  const top = 14;
+  const labelRoom = 11;
+  const axisRoom = 13;
+  const plotBottom = height - axisRoom - labelRoom;
+  const numbers = values.filter((v): v is number => v !== null);
+  const max = Math.max(0, ...numbers);
+  const min = Math.min(0, ...numbers);
+  const span = max - min || 1;
+  const y = (v: number) => top + ((max - v) / span) * (plotBottom - top);
+  const slot = width / Math.max(values.length, 1);
+  const barWidth = Math.min(18, slot * 0.5);
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full"
+      role="img"
+      aria-label="최근 추이"
+    >
+      <line
+        x1={0}
+        x2={width}
+        y1={y(0)}
+        y2={y(0)}
+        stroke={AXIS}
+        strokeWidth={0.7}
+      />
+      {values.map((value, index) => {
+        if (value === null) return null;
+        const x = slot * index + (slot - barWidth) / 2;
+        const last = index === values.length - 1;
+        const barTop = Math.min(y(value), y(0));
+        const barHeight = Math.max(1.5, Math.abs(y(value) - y(0)));
+        return (
+          <g key={index}>
+            <rect
+              x={x}
+              y={barTop}
+              width={barWidth}
+              height={barHeight}
+              fill={last ? BAR_LAST : BAR}
+            />
+            <text
+              x={x + barWidth / 2}
+              y={value >= 0 ? barTop - 3 : barTop + barHeight + 9}
+              textAnchor="middle"
+              fontSize={9}
+              fontWeight={last ? 700 : 400}
+              fill={INK}
+            >
+              {signed(value)}
+            </text>
+            <text
+              x={x + barWidth / 2}
+              y={height - 2}
+              textAnchor="middle"
+              fontSize={8.5}
+              fill="var(--ink-2)"
+            >
+              {periods[index]}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function SectionBlock({
+  section,
+  number,
+}: {
+  section: BriefSection;
+  number: number;
+}) {
+  return (
+    <section className="cb-anchor mt-7" id={sectionAnchor(section.id)}>
+      <h3 className="cb-heading">
+        <span className="cb-number">{String(number).padStart(2, "0")}</span>
+        {section.title}
+      </h3>
+      <p className="cb-bold cb-line mt-2 text-[15px]">
+        <span aria-hidden>⇨</span> {section.summary}
+      </p>
+      <div className="mt-1 divide-y divide-line">
+        {section.blocks.map((block, index) => (
+          <BlockRow
+            key={block.title}
+            block={block}
+            anchor={blockAnchor(section.id, index)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 세부 블록 — 왼쪽에 수치와 개조식 해석, 오른쪽에 차트 (사용자 지시, 2026-11-30) */
+function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
+  return (
+    <div
+      id={anchor}
+      className="cb-anchor grid grid-cols-1 gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
+    >
+      <div>
+        <h4 className="cb-bold text-[15px]">
+          <span
+            className="mr-1.5 inline-block h-2 w-2 translate-y-[-1px] rounded-sm"
+            style={{ background: ACCENT }}
+            aria-hidden
+          />
+          {block.title}
+        </h4>
+        <dl className="mt-2 flex flex-wrap gap-y-2 border-y border-line py-2">
+          {block.metrics.map((metric, index) => (
+            <div
+              key={metric.label}
+              className={`min-w-[120px] flex-1 px-3 ${index ? "border-l border-line" : "pl-0"}`}
+            >
+              <dt className="text-[11px] leading-tight text-ink-2">
+                {metric.label}
+              </dt>
+              <dd
+                className="cb-bold tabular text-[16px]"
+                style={{ color: TONE_COLOR[metric.tone] }}
+              >
+                {metric.value}
+                {metric.sub ? (
+                  <span className="ml-1.5 text-[11px] font-normal text-ink-2">
+                    {metric.sub}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <ul className="mt-2 space-y-1">
+          {block.insights.map((insight, index) => (
+            <InsightLine key={index} insight={insight} />
+          ))}
+        </ul>
+        <p className="mt-2 text-[11px] text-muted">자료: {block.source}</p>
+      </div>
+      <div>
+        {block.charts && block.charts.length > 1 ? (
+          // 차트 한 개 자리에 두 개 — 폭을 줄여 나란히
+          <div className="grid grid-cols-2 gap-3">
+            {block.charts.map((chart) => (
+              <ComboChart key={chart.bar.label} chart={chart} compact />
+            ))}
+          </div>
+        ) : (
+          <ComboChart chart={block.chart} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InsightLine({ insight }: { insight: BriefInsight }) {
+  return (
+    <li className="cb-bullet text-[13.5px]">
+      <span className="cb-dot" aria-hidden />
+      <span className="cb-bold" style={{ color: TAG }}>
+        ({insight.tag})
+      </span>{" "}
+      {insight.text}
+      {TONE_MARK[insight.tone] ? (
+        <span
+          className="ml-1 text-[10px]"
+          style={{ color: TONE_COLOR[insight.tone] }}
+        >
+          {TONE_MARK[insight.tone]}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * 막대(주 지표) + 선(견주는 지표). 값 라벨은 막대 위(음수는 아래), 선은 마지막 값만 오른쪽 여백에 적는다.
+ * 글자가 겹치지 않게(사용자 지시, 2026-11-30): 그림 영역 아래에 음수 값 라벨 한 줄과 축 글자 한 줄의 자리를 따로 두고,
+ * 선 끝 라벨은 오른쪽 여백에 모아 서로 11px 이상 떨어뜨리며, 막대 값 라벨이 촘촘하면 하나 걸러 적는다(최근 값은 늘 적는다).
+ */
+function ComboChart({
+  chart,
+  compact = false,
+}: {
+  chart: BriefChart;
+  compact?: boolean;
+}) {
+  // compact: 한 자리에 둘을 나란히 놓을 때 — 그림 폭이 절반이라 좌표계를 좁혀 글자가 작아지지 않게 하고, 라벨을 솎는다
+  const width = compact ? 250 : 460;
+  const height = compact ? 196 : 214;
+  const padLeft = 4;
+  const padRight = compact ? 34 : 40;
+  const events = chart.events ?? [];
+  // 사건 이름표가 있으면 위에 두 줄(엇갈려 적는다)의 자리를 더 둔다
+  const top = events.length ? 44 : 24;
+  const labelRoom = 12;
+  const axisRoom = 16;
+  const plotBottom = height - axisRoom - labelRoom;
+  const all = [
+    ...chart.bar.values,
+    ...chart.lines.flatMap((line) => line.values),
+  ].filter((v): v is number => v !== null);
+  if (!all.length)
+    return (
+      <p className="text-[12px] text-muted">차트로 그릴 자료가 없습니다.</p>
+    );
+  // 세로 범위는 막대(주 지표)가 정한다 — 견주는 선(특히 명절이 끼면 크게 튀는 카드 업종 지표)이 막대를 납작하게 누르지 않게,
+  // 선은 막대 범위의 2.5배까지만 범위에 넣고 그 밖의 값은 가장자리에 붙여 그린다(끝 값 라벨은 실제 값).
+  const bars = chart.bar.values.filter((v): v is number => v !== null);
+  const reach = Math.max(2, ...bars.map(Math.abs)) * 2.5;
+  const clamp = (v: number) => Math.max(-reach, Math.min(reach, v));
+  const max = Math.max(0, ...all.map(clamp));
+  const min = Math.min(0, ...all.map(clamp));
+  const span = max - min || 1;
+  const y = (v: number) => top + ((max - clamp(v)) / span) * (plotBottom - top);
+  const n = chart.periods.length;
+  const slot = (width - padLeft - padRight) / Math.max(n, 1);
+  const cx = (index: number) => padLeft + slot * index + slot / 2;
+  const barWidth = Math.min(20, slot * (compact ? 0.66 : 0.58));
+  const lastBar = chart.bar.values.reduce<number>(
+    (acc, value, index) => (value === null ? acc : index),
+    -1,
+  );
+  // 축 글자와 막대 값 라벨은 자리가 좁으면 건너뛰며 적는다 (글자 한 개에 필요한 폭으로 어림)
+  const axisEvery = Math.max(1, Math.ceil(30 / slot));
+  const valueEvery = compact ? Infinity : Math.max(1, Math.ceil(27 / slot));
+
+  // 선 끝 라벨 — 오른쪽 여백에 모아 세로로 서로 떨어뜨린다
+  const lineEnds = chart.lines
+    .map((line, lineIndex) => {
+      const index = line.values.reduce<number>(
+        (acc, value, i) => (value === null ? acc : i),
+        -1,
+      );
+      if (index < 0) return null;
+      const value = line.values[index] as number;
+      return { lineIndex, index, value, y: y(value) };
+    })
+    .filter(
+      (
+        item,
+      ): item is {
+        lineIndex: number;
+        index: number;
+        value: number;
+        y: number;
+      } => item !== null,
+    )
+    .sort((a, b) => a.y - b.y);
+  const labelY: number[] = [];
+  lineEnds.forEach((item, i) => {
+    labelY[i] = Math.max(item.y + 3, i ? labelY[i - 1] + 11 : top - 6);
+  });
+  // 아래로 밀려 그림 밖으로 나가면 통째로 올린다
+  const overflow = labelY.length
+    ? labelY[labelY.length - 1] - (plotBottom + 8)
+    : 0;
+  if (overflow > 0)
+    for (let i = 0; i < labelY.length; i += 1) labelY[i] -= overflow;
+
+  return (
+    <figure>
+      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-2">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block h-2.5 w-2.5"
+              style={{ background: BAR_LAST }}
+            />
+            {chart.bar.label}
+          </span>
+          {chart.lines.map((line, index) => (
+            <span key={line.label} className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-0.5 w-4"
+                style={{ background: LINE_COLORS[index % LINE_COLORS.length] }}
+              />
+              {line.label}
+            </span>
+          ))}
+        </span>
+        {compact ? null : <span>({chart.unit})</span>}
+      </figcaption>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="mt-1 w-full"
+        role="img"
+        aria-label={`${chart.bar.label} 추이`}
+      >
+        <line
+          x1={padLeft}
+          x2={width - padRight}
+          y1={y(0)}
+          y2={y(0)}
+          stroke={AXIS}
+          strokeWidth={0.8}
+        />
+        {chart.bar.values.map((value, index) => {
+          if (value === null) return null;
+          const barTop = Math.min(y(value), y(0));
+          const barHeight = Math.max(1.5, Math.abs(y(value) - y(0)));
+          return (
+            <g key={index}>
+              <rect
+                x={cx(index) - barWidth / 2}
+                y={barTop}
+                width={barWidth}
+                height={barHeight}
+                fill={index === lastBar ? BAR_LAST : BAR}
+              />
+            </g>
+          );
+        })}
+        {chart.lines.map((line, lineIndex) => {
+          const color = LINE_COLORS[lineIndex % LINE_COLORS.length];
+          const points = line.values.map((value, index) =>
+            value === null ? null : { x: cx(index), y: y(value) },
+          );
+          // 빈 값에서 선을 끊는다
+          const segments: string[] = [];
+          let current: string[] = [];
+          for (const point of points) {
+            if (!point) {
+              if (current.length > 1) segments.push(current.join(" "));
+              current = [];
+            } else current.push(`${point.x},${point.y}`);
+          }
+          if (current.length > 1) segments.push(current.join(" "));
+          return (
+            <g key={line.label}>
+              {segments.map((segment, index) => (
+                <polyline
+                  key={index}
+                  points={segment}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={1.5}
+                  strokeDasharray={lineIndex ? "4 2" : undefined}
+                />
+              ))}
+            </g>
+          );
+        })}
+        {lineEnds.map((item, i) => {
+          const color = LINE_COLORS[item.lineIndex % LINE_COLORS.length];
+          const x = cx(item.index);
+          const labelX = width - padRight + 5;
+          return (
+            <g key={item.lineIndex}>
+              <circle cx={x} cy={item.y} r={2.4} fill={color} />
+              <text
+                x={labelX}
+                y={labelY[i]}
+                fontSize={9.5}
+                fontWeight={700}
+                fill={color}
+              >
+                {signed(item.value)}
+              </text>
+            </g>
+          );
+        })}
+        {/* 사건 표시 — 그 기간에 세로 점선, 위에 이름. 이웃한 이름끼리 겹치지 않게 두 줄로 엇갈린다 */}
+        {(() => {
+          const byIndex = new Map<
+            number,
+            { labels: string[]; past: boolean }
+          >();
+          for (const event of events) {
+            const slotEvents = byIndex.get(event.index) ?? {
+              labels: [],
+              past: true,
+            };
+            slotEvents.labels.push(event.label);
+            if (!event.past) slotEvents.past = false;
+            byIndex.set(event.index, slotEvents);
+          }
+          return [...byIndex.entries()]
+            .sort(([a], [b]) => a - b)
+            .map(([index, item], order) => {
+              const x = cx(index);
+              const color = item.past ? "#9ca3af" : "#c2410c";
+              const text = item.labels.join(" · ");
+              // 왼쪽·오른쪽 끝에서는 이름표가 그림 밖으로 나가지 않게 정렬을 바꾼다
+              const anchor =
+                x < 60 ? "start" : x > width - padRight - 60 ? "end" : "middle";
+              return (
+                <g key={`event-${index}`}>
+                  <line
+                    x1={x}
+                    x2={x}
+                    y1={top - 8}
+                    y2={plotBottom}
+                    stroke={color}
+                    strokeWidth={0.9}
+                    strokeDasharray="2 2"
+                  />
+                  <text
+                    className="cb-chart-label"
+                    x={
+                      anchor === "start" ? x - 2 : anchor === "end" ? x + 2 : x
+                    }
+                    y={order % 2 ? 22 : 11}
+                    textAnchor={anchor}
+                    fontSize={compact ? 8.5 : 9}
+                    fontWeight={item.past ? 400 : 700}
+                    fill={color}
+                  >
+                    {compact && text.length > 9 ? `${text.slice(0, 8)}…` : text}
+                  </text>
+                </g>
+              );
+            });
+        })()}
+        {/* 막대 값 라벨은 선 위에 그린다 — 흰 테두리(.cb-chart-label)로 선과 겹쳐도 읽힌다 */}
+        {chart.bar.values.map((value, index) => {
+          if (value === null) return null;
+          const labelled =
+            index === lastBar ||
+            (Number.isFinite(valueEvery) &&
+              (lastBar - index) % valueEvery === 0);
+          if (!labelled) return null;
+          const barTop = Math.min(y(value), y(0));
+          const barHeight = Math.max(1.5, Math.abs(y(value) - y(0)));
+          return (
+            <text
+              key={`label-${index}`}
+              className="cb-chart-label"
+              x={cx(index)}
+              y={value >= 0 ? barTop - 4 : barTop + barHeight + 10}
+              textAnchor="middle"
+              fontSize={9.5}
+              fontWeight={index === lastBar ? 700 : 400}
+              fill={INK}
+            >
+              {signed(value)}
+            </text>
+          );
+        })}
+        {chart.periods.map((label, index) =>
+          (n - 1 - index) % axisEvery === 0 ? (
+            <text
+              key={index}
+              x={cx(index)}
+              y={height - 4}
+              textAnchor="middle"
+              fontSize={9.5}
+              fill="var(--ink-2)"
+            >
+              {label}
+            </text>
+          ) : null,
+        )}
+      </svg>
+      {compact ? (
+        <p className="text-[10.5px] text-muted">({chart.unit})</p>
+      ) : null}
+      {chart.provisional ? (
+        <p className="text-[11px] text-muted">※ {chart.provisional}</p>
+      ) : null}
+    </figure>
+  );
+}
+
+function OthersTable({
+  rows,
+  number,
+}: {
+  rows: BriefOtherRow[];
+  number: number;
+}) {
+  if (!rows.length) return null;
+  return (
+    <section className="cb-anchor mt-7" id={sectionAnchor("others")}>
+      <h3 className="cb-heading">
+        <span className="cb-number">{String(number).padStart(2, "0")}</span>그
+        밖의 품목 · 업종
+      </h3>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[720px] border-b-2 border-[#1f9e8c] text-[13px]">
+          <thead>
+            <tr className="bg-[#eef8f5] text-left text-[12px]">
+              <th className="cb-bold px-3 py-1.5">구분</th>
+              <th className="cb-bold px-2 py-1.5">품목 · 업종</th>
+              <th className="cb-bold px-2 py-1.5 text-right">최근 (%)</th>
+              <th className="cb-bold px-2 py-1.5 text-right">직전</th>
+              <th className="cb-bold px-2 py-1.5 text-right">단기 평균</th>
+              <th className="cb-bold px-2 py-1.5 text-right">장기 평균</th>
+              <th className="cb-bold px-2 py-1.5">추이</th>
+              <th className="cb-bold px-3 py-1.5">특징</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr
+                key={`${row.group}-${row.label}`}
+                className="border-b border-dotted border-[#c5d6d1] last:border-b-0"
+              >
+                <td className="cb-bold px-3 py-1.5">
+                  {index === 0 || rows[index - 1].group !== row.group
+                    ? row.group
+                    : ""}
+                </td>
+                <td className="px-2 py-1.5">
+                  {row.label}{" "}
+                  <span className="text-[11px] text-ink-2">({row.period})</span>
+                </td>
+                <td
+                  className="cb-bold tabular px-2 py-1.5 text-right"
+                  style={{ color: valueColor(row.latest) }}
+                >
+                  {signed(row.latest)}
+                </td>
+                <td className="tabular px-2 py-1.5 text-right">
+                  {signed(row.previous)}
+                </td>
+                <td className="tabular px-2 py-1.5 text-right">
+                  {signed(row.avg3)}
+                </td>
+                <td className="tabular px-2 py-1.5 text-right">
+                  {signed(row.avg12)}
+                </td>
+                <td className="px-2 py-1.5">
+                  <Spark values={row.spark} />
+                </td>
+                <td className="px-3 py-1.5">{row.comment}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-[11px] text-muted">
+        단기 평균은 최근 3개 기간, 장기 평균은 1년(월 12 · 분기 4 · 주 13개
+        기간).
+      </p>
+    </section>
+  );
+}
+
+function Spark({ values }: { values: Array<number | null> }) {
+  const width = 90;
+  const height = 22;
+  const numbers = values.filter((v): v is number => v !== null);
+  if (numbers.length < 2) return null;
+  const max = Math.max(0, ...numbers);
+  const min = Math.min(0, ...numbers);
+  const span = max - min || 1;
+  const y = (v: number) => 2 + ((max - v) / span) * (height - 4);
+  const step = width / (values.length - 1);
+  const points = values
+    .map((value, index) =>
+      value === null ? null : `${index * step},${y(value)}`,
+    )
+    .filter(Boolean)
+    .join(" ");
+  const last = numbers.at(-1)!;
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      aria-hidden
+    >
+      <line
+        x1={0}
+        x2={width}
+        y1={y(0)}
+        y2={y(0)}
+        stroke="#d1d5db"
+        strokeWidth={1}
+      />
+      <polyline points={points} fill="none" stroke={INK} strokeWidth={1.2} />
+      <circle cx={width} cy={y(last)} r={2.2} fill={valueColor(last)} />
+    </svg>
+  );
+}

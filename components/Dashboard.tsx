@@ -8,7 +8,7 @@ import { LiveStatus } from "@/components/LiveStatus";
 import { SeriesChart } from "@/components/SeriesChart";
 import { StatusNotice } from "@/components/StatusNotice";
 import { WeeklyMonitor } from "@/components/WeeklyMonitor";
-import { CHARTS, TABS, type TabId } from "@/lib/catalog";
+import { CHARTS, TAB_GROUPS, TABS, type TabId } from "@/lib/catalog";
 import { buildSummaries } from "@/lib/summary";
 import { useConsumption } from "@/lib/useConsumption";
 import { useLiveDashboard } from "@/lib/useLiveDashboard";
@@ -38,12 +38,49 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
 
   // 차트 탭은 둘 다 같은 3열 그리드를 쓴다.
   const charts = CHARTS.filter((chart) => chart.tab === tab);
+  // 탭은 두 묶음(실물경제 · 금융/외환시장) — 지금 탭이 속한 묶음의 탭들만 아랫줄에 보인다
+  const group = TABS.find((item) => item.id === tab)?.group ?? "finance";
+  const groupTabs = TABS.filter((item) => item.group === group);
 
   return (
     <div className="mx-auto w-full max-w-[1800px] px-5 py-6 sm:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* 윗줄 — 묶음. 누르면 그 묶음의 첫 탭으로 간다 */}
+        <nav className="flex items-center gap-2" aria-label="분야">
+          {TAB_GROUPS.map((item) => {
+            const selected = item.id === group;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  if (selected) return;
+                  const first = TABS.find((candidate) => candidate.group === item.id);
+                  if (first) setTab(first.id);
+                }}
+                className={[
+                  "rounded-full px-4 py-1.5 text-[14px] transition-colors",
+                  selected ? "bg-ink font-bold text-white" : "bg-card text-ink-2 hover:text-ink",
+                ].join(" ")}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <LiveStatus
+          checkedAt={checkedAt}
+          refreshing={refreshing}
+          error={error}
+          onRefresh={refresh}
+        />
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-b border-line">
         <nav className="flex items-center gap-1" role="tablist">
-          {TABS.map((item) => {
+          {groupTabs.map((item) => {
             const selected = item.id === tab;
             return (
               <button
@@ -64,13 +101,6 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
             );
           })}
         </nav>
-
-        <LiveStatus
-          checkedAt={checkedAt}
-          refreshing={refreshing}
-          error={error}
-          onRefresh={refresh}
-        />
       </div>
 
       <div className="mt-6 space-y-4">

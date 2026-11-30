@@ -39,7 +39,7 @@ const FAIL_BACKOFF_MS = 10 * 60 * 1000;
 const MIN_REFRESH_GAP_MS = 60 * 1000;
 /** 요청 사이 간격 */
 const GAP_MS = 300;
-class EmptyResponseError extends Error {
+export class EmptyResponseError extends Error {
   constructor() {
     super("포털이 빈 응답을 돌려줬습니다 (요청이 몰리면 그렇습니다). 잠시 뒤 다시 시도합니다.");
     this.name = "EmptyResponseError";
@@ -87,13 +87,22 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** 계열 하나 — 전년동기대비 %. code 가 없으면 전체. */
-async function fetchYoY(group: ConsumptionGroupId, code: string | null, clsCode: string): Promise<Point[]> {
+/**
+ * 계열 하나 — 비교시점(wklId) 대비 증감률 %. code 가 없으면 전체.
+ *   wklId "52" = 52주 전 대비(전년동기대비, 주간 화면) · "0" = 2020년 1월 대비(지수로 바꿔 월간화할 때 — lib/consumption-brief.ts)
+ * 포털이 빈 본문을 주면 EmptyResponseError — 부르는 쪽은 거기서 멈춰야 한다(더 보내면 차단만 길어진다).
+ */
+export async function fetchNowcastSeries(
+  group: ConsumptionGroupId,
+  code: string | null,
+  clsCode: string,
+  wklId: "52" | "0" = "52"
+): Promise<Point[]> {
   const def = CONSUMPTION_GROUPS[group];
   const body = new URLSearchParams({
     indcr_id: String(def.indcrId),
     val1: "",
-    wklId: "52",
+    wklId,
     mode: "",
     initId: String(def.initId),
   });
@@ -133,6 +142,34 @@ async function fetchYoY(group: ConsumptionGroupId, code: string | null, clsCode:
   return [...byDate].map(([date, value]) => ({ date, value })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** 포털이 차트에 주석으로 다는 주요 사건 — 명절 · 지원금 지급 · 기준금리 변경 등 (listIndcrDataAjax 응답의 evt) */
+export type NowcastEvent = { name: string; start: string; end: string; type: string };
+
+/** 주요 사건 목록. 카드 이용금액(전체) 응답에 딸려 온다. type: 01 코로나 · 02 지원금 · 03 거리두기 · 04 명절 · 05 금리 */
+export async function fetchNowcastEvents(): Promise<NowcastEvent[]> {
+  const def = CONSUMPTION_GROUPS.card;
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "User-Agent": UA, Accept: "application/json, text/plain, */*", "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+    body: new URLSearchParams({ indcr_id: String(def.indcrId), val1: "", wklId: "52", mode: "", initId: String(def.initId) }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`나우캐스트 응답 오류 (HTTP ${res.status})`);
+  const text = await res.text();
+  if (!text.trim()) throw new EmptyResponseError();
+  const json = JSON.parse(text) as { evt?: Array<{ EVNT_STRT_DT?: number; EVNT_END_DT?: number; EVNT_TYPE_CD?: string; KO_EVNT_NM?: string }> };
+  return (json.evt ?? [])
+    .filter((row) => typeof row.EVNT_STRT_DT === "number" && row.KO_EVNT_NM)
+    .map((row) => {
+      const start = kstDate(row.EVNT_STRT_DT as number);
+      // 끝 날짜가 9999-12-31 로 오는 것(명절)은 하루짜리로 본다
+      const rawEnd = typeof row.EVNT_END_DT === "number" && row.EVNT_END_DT < 4_000_000_000_000 ? kstDate(row.EVNT_END_DT) : start;
+      return { name: String(row.KO_EVNT_NM), start, end: rawEnd < start ? start : rawEnd, type: String(row.EVNT_TYPE_CD ?? "") };
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
 function labelOf(group: ConsumptionGroupId, code: string | null): string {
   return `${CONSUMPTION_GROUPS[group].label} · ${code ? (INDUSTRY_LABELS[code] ?? code) : "전체"}`;
 }
@@ -153,7 +190,7 @@ async function loadWeekly(): Promise<Part> {
       return false;
     }
     try {
-      const points = await fetchYoY(group, code, clsCode);
+      const points = await fetchNowcastSeries(group, code, clsCode);
       series[id] = points;
       status.push({
         key: id,

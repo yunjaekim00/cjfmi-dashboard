@@ -1,0 +1,112 @@
+import type { SourceStatus } from "@/lib/types";
+
+/*
+ * "4. 국내 소비동향"의 브리핑(해석) 화면이 받는 자료 — 서버(lib/consumption-brief.ts)가 지표를 모아 계산하고 문장까지 만들어 내려준다.
+ * 화면(components/ConsumptionBrief.tsx)은 그리기만 한다. 구성은 사용자가 보여 준 실적 브리핑 화면을 따랐다(2026-11-30):
+ *   핵심 메시지 → 지표 카드 → 분야별(전체·식품·뷰티·패션·여가) 요약문 + 세부 블록(수치 · [주제] 해석 · 차트) → 그 밖의 품목 표.
+ */
+
+/** 방향 — 색에 쓴다 (up 빨강 · down 파랑 · flat 회색, 국내 관례) */
+export type BriefTone = "up" | "down" | "flat";
+
+/** 블록 머리의 수치 한 칸 — "소매판매(경상) +4.2%" 아래 "(전월 +2.9%)" */
+export type BriefMetric = { label: string; value: string; sub?: string; tone: BriefTone };
+
+/** "[최근 흐름] …" 해석 한 줄 */
+export type BriefInsight = { tag: string; text: string; tone: BriefTone };
+
+/** 차트 — 막대(주 지표)와 선(견주는 지표). 값은 모두 전년동기대비 % */
+export type BriefChart = {
+  unit: string;
+  /** x축 라벨 — "25.9" · "26.3Q" */
+  periods: string[];
+  bar: { label: string; values: Array<number | null> };
+  lines: Array<{ label: string; values: Array<number | null> }>;
+  /** 그래프에 표시할 사건 — index 는 periods 의 자리. past 면 1년 전 같은 때의 사건(전년동기비의 기저) */
+  events?: Array<{ index: number; label: string; past?: boolean }>;
+  /** 마지막 막대가 잠정치(달이 덜 찬 카드 지표 등)면 그 사유 */
+  provisional?: string;
+};
+
+export type BriefBlock = {
+  title: string;
+  /** 출처·정의 한 줄 */
+  source: string;
+  metrics: BriefMetric[];
+  insights: BriefInsight[];
+  chart: BriefChart;
+  /** 차트 자리에 나란히 놓을 차트들(두 개) — 있으면 chart 대신 이것을 폭을 줄여 그린다 */
+  charts?: BriefChart[];
+};
+
+export type BriefSection = {
+  id: string;
+  title: string;
+  /** 분야 요약 한두 문장 */
+  summary: string;
+  tone: BriefTone;
+  blocks: BriefBlock[];
+};
+
+/** 맨 위 지표 카드 */
+export type BriefKpi = {
+  label: string;
+  /** 큰 글씨 — "+4.2%" */
+  value: string;
+  /** 그 옆 — "9월 · 전년동월비" */
+  caption: string;
+  tone: BriefTone;
+  periods: string[];
+  values: Array<number | null>;
+  source: string;
+  definition: string;
+  /** 차트 아래에 붙이는 각주 — "주) …" */
+  footnote?: string;
+};
+
+/** 심층 분석 대상이 아닌 품목 — 표 한 줄 */
+export type BriefOtherRow = {
+  group: string;
+  label: string;
+  period: string;
+  latest: number | null;
+  previous: number | null;
+  avg3: number | null;
+  avg12: number | null;
+  /** 최근 13개 기간의 값 — 작은 선 */
+  spark: Array<number | null>;
+  comment: string;
+  tone: BriefTone;
+};
+
+/** 월간 또는 분기 한 벌 */
+export type BriefView = {
+  /** "2026년 9월" · "2026년 3분기" */
+  periodLabel: string;
+  /** 기준 설명 — "전년동월비 · 소매판매·서비스업생산은 경상지수" */
+  basis: string;
+  headline: string;
+  bullets: BriefInsight[];
+  kpis: BriefKpi[];
+  sections: BriefSection[];
+  others: BriefOtherRow[];
+  notes: string[];
+};
+
+/** 기간 버튼 하나에 해당하는 화면 — "2026-09"·"9월" */
+export type BriefPeriodView = { key: string; label: string; view: BriefView };
+
+export type ConsumptionBrief = {
+  fetchedAt: string;
+  /** 주간 — 나우캐스트 카드 이용금액·가맹점 매출(52주 전 대비)과 4주 평균 */
+  weekly: BriefView | null;
+  monthly: BriefView | null;
+  quarterly: BriefView | null;
+  /** 올해 1월부터 최근 달까지 — 달 버튼으로 고른다. 마지막이 최근 달(monthly 와 같다) */
+  monthlyViews: BriefPeriodView[];
+  /** 올해 1분기부터 최근 분기까지 */
+  quarterlyViews: BriefPeriodView[];
+  status: SourceStatus[];
+  /** 받아 둔 자료를 그대로 쓴 사유 */
+  stale?: string;
+};

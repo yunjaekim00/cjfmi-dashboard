@@ -1,0 +1,2356 @@
+import { CONSUMPTION_GROUPS, INDUSTRY_CLS_CODE } from "@/lib/consumption-types";
+import { EmptyResponseError, fetchNowcastEvents, fetchNowcastSeries, getConsumptionData, type NowcastEvent } from "@/lib/consumption";
+import type {
+  BriefBlock,
+  BriefPeriodView,
+  BriefChart,
+  BriefInsight,
+  BriefKpi,
+  BriefMetric,
+  BriefOtherRow,
+  BriefSection,
+  BriefTone,
+  BriefView,
+  ConsumptionBrief,
+} from "@/lib/consumption-brief-types";
+import { fetchEcosSeries } from "@/lib/sources/ecos";
+import { fetchCinemaDaily, fetchCinemaMonthly } from "@/lib/sources/kobis";
+import { fetchKosisMonthly, kosisKey } from "@/lib/sources/kosis";
+import type { Point, SourceStatus } from "@/lib/types";
+
+/*
+ * 국내 소비동향 브리핑 — 지표를 모아 월간·분기로 맞추고, 최근 흐름을 문장으로 풀어 준다 (사용자 지시, 2026-11-30:
+ * "그래프만 그리지 말고 최근동향을 해석", 전체·식품(내식·외식)·뷰티·패션·여가는 심층, 나머지는 기본 분석).
+ *
+ * 자료
+ *   월간: 소매판매액지수(ECOS 901Y100) · 서비스업생산지수(901Y038) · 카드 이용금액의 월간화(나우캐스트 주간 → 월)
+ *   분기: 위 셋의 분기 평균 + 민간소비(국민계정 200Y109 원계열 명목) · 가계의 목적별 소비지출(200Y142 원계열 명목)
+ *   카드 지출이 명목이므로 견주는 지표도 모두 명목(경상) 기준이다. 불변(물량)은 [가격 효과] 줄과 차트의 보조선으로만 쓴다.
+ *
+ * 카드 지표의 월간화 — 사용자의 엑셀(documents/1.0 소매판매_불변 경상.xlsx, "신용카드(주간_인덱스)"·"신용카드(월간변환)"·"신용카드(월간YOY%)")을 따랐다:
+ *   ① 나우캐스트의 "2020년 1월 대비 증감률"(wklId=0)을 지수(2020.1=100)로 바꾸고 ② 주 기준일이 속한 달끼리 평균해 월 지수를 만든 뒤
+ *   ③ 1년 전 같은 달과 견준다. 달이 아직 덜 찼으면 엑셀의 임시 방식처럼 그 달에 든 주들을 52주 전 같은 주들과 견준다(잠정).
+ *
+ * 문장은 규칙으로 만든다(직전 대비 방향 · 연속 증감 · 몇 개월來 최고/최저 · 3개월 평균의 흐름 · 카드와 공식 통계의 차 · 경상과 불변의 차).
+ * 수치를 그대로 옮긴 사실 문장이라 원인 해석(왜 늘었나)은 하지 않는다.
+ */
+
+// ───────────────────────── 지표 정의 ─────────────────────────
+
+type Src =
+  | { kind: "retail"; code: string; real?: boolean }
+  | { kind: "service"; code: string; real?: boolean }
+  | { kind: "card"; code: string | null }
+  | { kind: "na"; table: "200Y109" | "200Y142"; code: string }
+  /** 극장 관객수·매출 — 영화진흥위원회 통합전산망(KOBIS) 월별 통계 */
+  | { kind: "cinema"; field: "admissions" | "koreanAdmissions" | "sales" };
+
+type Indicator = { name: string; src: Src };
+
+/** 열쇠 → 지표. 이름은 국가데이터처·한국은행 표기를 줄인 것 */
+const IND: Record<string, Indicator> = {
+  // 소매판매액지수 (경상 = 금액, 불변 = 물량)
+  "retail.total": { name: "소매판매", src: { kind: "retail", code: "G0" } },
+  "retail.total.real": { name: "소매판매(불변)", src: { kind: "retail", code: "G0", real: true } },
+  "retail.food": { name: "음식료품", src: { kind: "retail", code: "G31" } },
+  "retail.food.real": { name: "음식료품(불변)", src: { kind: "retail", code: "G31", real: true } },
+  "retail.cosmetics": { name: "화장품", src: { kind: "retail", code: "G33" } },
+  "retail.cosmetics.real": { name: "화장품(불변)", src: { kind: "retail", code: "G33", real: true } },
+  "retail.clothing": { name: "의복", src: { kind: "retail", code: "G21" } },
+  "retail.clothing.real": { name: "의복(불변)", src: { kind: "retail", code: "G21", real: true } },
+  "retail.shoesbags": { name: "신발 및 가방", src: { kind: "retail", code: "G22" } },
+  "retail.shoes": { name: "신발", src: { kind: "retail", code: "G221" } },
+  "retail.bags": { name: "가방", src: { kind: "retail", code: "G222" } },
+  "retail.hobby": { name: "오락·취미·경기용품", src: { kind: "retail", code: "G23" } },
+  "retail.car": { name: "승용차", src: { kind: "retail", code: "G11" } },
+  "retail.appliance": { name: "가전제품", src: { kind: "retail", code: "G12" } },
+  "retail.telecom": { name: "통신기기 및 컴퓨터", src: { kind: "retail", code: "G13" } },
+  "retail.furniture": { name: "가구", src: { kind: "retail", code: "G14" } },
+  "retail.medicine": { name: "의약품", src: { kind: "retail", code: "G32" } },
+  "retail.books": { name: "서적·문구", src: { kind: "retail", code: "G34" } },
+  "retail.fuel": { name: "차량연료", src: { kind: "retail", code: "G35" } },
+  // 서비스업생산지수
+  "service.total": { name: "서비스업생산", src: { kind: "service", code: "I51A" } },
+  "service.total.real": { name: "서비스업생산(불변)", src: { kind: "service", code: "I51A", real: true } },
+  "service.dining": { name: "음식점 및 주점업", src: { kind: "service", code: "I51ADB" } },
+  "service.dining.real": { name: "음식점 및 주점업(불변)", src: { kind: "service", code: "I51ADB", real: true } },
+  "service.restaurant": { name: "음식점업", src: { kind: "service", code: "I51ADBA" } },
+  "service.bar": { name: "주점·비알콜음료점업", src: { kind: "service", code: "I51ADBB" } },
+  "service.lodging": { name: "숙박업", src: { kind: "service", code: "I51ADA" } },
+  "service.leisure": { name: "예술·스포츠·여가", src: { kind: "service", code: "I51AL" } },
+  "service.arts": { name: "창작·예술·여가", src: { kind: "service", code: "I51ALA" } },
+  "service.sports": { name: "스포츠", src: { kind: "service", code: "I51ALBA" } },
+  "service.amusement": { name: "유원지·기타 오락", src: { kind: "service", code: "I51ALBB" } },
+  "service.cinema": { name: "영화·영상 제작·배급·상영", src: { kind: "service", code: "I51AEFA" } },
+  // 극장 관객수 (사용자 지시, 2026-11-30) — 전년동기대비는 관객 수·매출액 자체의 증감률
+  "cinema.total": { name: "극장 관객수", src: { kind: "cinema", field: "admissions" } },
+  "cinema.korean": { name: "한국영화 관객수", src: { kind: "cinema", field: "koreanAdmissions" } },
+  "cinema.sales": { name: "극장 매출액", src: { kind: "cinema", field: "sales" } },
+  "service.travel": { name: "여행사·여행보조", src: { kind: "service", code: "I51AIBB" } },
+  "service.airpax": { name: "항공 여객 운송", src: { kind: "service", code: "I51ACCA" } },
+  "service.beauty": { name: "미용·욕탕", src: { kind: "service", code: "I51AMCA" } },
+  "service.trade": { name: "도매 및 소매업", src: { kind: "service", code: "I51AB" } },
+  "service.nonstore": { name: "무점포 소매업", src: { kind: "service", code: "I51ABCI" } },
+  "service.health": { name: "보건·사회복지", src: { kind: "service", code: "I51AK" } },
+  "service.education": { name: "교육 서비스업", src: { kind: "service", code: "I51AJ" } },
+  // 카드 이용금액(신한카드, 나우캐스트) — 월간화
+  "card.total": { name: "카드 이용금액", src: { kind: "card", code: null } },
+  "card.food": { name: "카드 · 식료품 및 음료", src: { kind: "card", code: "01" } },
+  "card.dining": { name: "카드 · 음식 및 음료서비스", src: { kind: "card", code: "111" } },
+  "card.fashion": { name: "카드 · 의류 및 신발", src: { kind: "card", code: "03" } },
+  "card.leisure": { name: "카드 · 오락 스포츠 및 문화", src: { kind: "card", code: "09" } },
+  "card.lodging": { name: "카드 · 숙박 서비스", src: { kind: "card", code: "112" } },
+  "card.health": { name: "카드 · 보건", src: { kind: "card", code: "06" } },
+  "card.education": { name: "카드 · 교육서비스", src: { kind: "card", code: "10" } },
+  // 국민계정(분기, 원계열 명목) — 카드 지출·경상지수와 같은 명목 기준. 명목은 속보 때 나오지 않아 실질보다 한 분기 늦다
+  "na.private": { name: "민간소비(명목)", src: { kind: "na", table: "200Y109", code: "1010110" } },
+  "na.food": { name: "식료품·비주류음료 지출", src: { kind: "na", table: "200Y142", code: "10101" } },
+  "na.dining": { name: "음식점·숙박 서비스 지출", src: { kind: "na", table: "200Y142", code: "10111" } },
+  "na.fashion": { name: "의류·신발 지출", src: { kind: "na", table: "200Y142", code: "10103" } },
+  "na.leisure": { name: "오락·스포츠·문화 지출", src: { kind: "na", table: "200Y142", code: "10109" } },
+  "na.beauty": { name: "개인미용·기타 상품 지출", src: { kind: "na", table: "200Y142", code: "101122" } },
+};
+
+/**
+ * 서비스업생산지수의 ECOS 항목코드 → KOSIS 분류코드(표준산업분류). 소매판매액지수는 두 곳의 코드가 같다(G0·G31 …).
+ * KOSIS 통계표: 소매판매 DT_1K41012 · 서비스업 DT_1KC2020, 항목 T1 경상 · T2 불변. (2026-11-30 조회로 확인)
+ */
+const KOSIS_SERVICE_CODE: Record<string, string> = {
+  I51A: "T",
+  I51ADB: "I56",
+  I51ADBA: "I561",
+  I51ADBB: "I562",
+  I51ADA: "I55",
+  I51AL: "R",
+  I51ALA: "R90",
+  I51ALBA: "R911",
+  I51ALBB: "R912",
+  I51AEFA: "J59",
+  I51AIBB: "N752",
+  I51ACCA: "H511",
+  I51AMCA: "S961",
+  I51AB: "G",
+  I51ABCI: "G479",
+  I51AK: "Q",
+  I51AJ: "P",
+};
+
+type Mode = "weekly" | "monthly" | "quarterly";
+
+/** 주간 브리핑 계열 — 나우캐스트의 52주 전 대비 증감률(주간 화면과 같은 자료). ".ma4" 는 그 4주 이동평균 */
+const WEEKLY_INDUSTRIES: Array<{ code: string; short: string }> = [
+  { code: "total", short: "전체" },
+  { code: "01", short: "식료품·음료" },
+  { code: "111", short: "음식·음료서비스" },
+  { code: "03", short: "의류·신발" },
+  { code: "09", short: "오락·스포츠·문화" },
+  { code: "112", short: "숙박" },
+  { code: "06", short: "보건" },
+  { code: "10", short: "교육" },
+];
+const WEEKLY_NAMES: Record<string, string> = Object.fromEntries(
+  WEEKLY_INDUSTRIES.flatMap(({ code, short }) => {
+    const card = code === "total" ? "카드 이용금액" : `카드 · ${short}`;
+    const merchant = code === "total" ? "가맹점 카드매출액" : `가맹점 · ${short}`;
+    return [
+      [`wk.card.${code}`, card],
+      [`wk.card.${code}.ma4`, `${card} 4주 평균`],
+      [`wk.merchant.${code}`, merchant],
+      [`wk.merchant.${code}.ma4`, `${merchant} 4주 평균`],
+    ];
+  })
+);
+/**
+ * 소비자동향조사(한국은행, ECOS 511Y002 · 전체 99988) — 전년동기대비가 아니라 수준(100 = 장기평균)으로 읽는 지표라 따로 다룬다.
+ * 월간·분기 브리핑에 넣는다(사용자 지시, 2026-11-30). 공식 소비 통계보다 한두 달 먼저 나온다.
+ */
+const CSI: Record<string, { name: string; code: string }> = {
+  "csi.ccsi": { name: "소비자심리지수", code: "FME" },
+  "csi.spend": { name: "소비지출전망CSI", code: "FMCB" },
+  "csi.living": { name: "현재생활형편CSI", code: "FMAA" },
+  "csi.income": { name: "가계수입전망CSI", code: "FMCA" },
+  "csi.durables": { name: "내구재 지출전망CSI", code: "FMCCA" },
+  "csi.clothing": { name: "의류비 지출전망CSI", code: "FMCCB" },
+  "csi.dining": { name: "외식비 지출전망CSI", code: "FMCCC" },
+  "csi.travel": { name: "여행비 지출전망CSI", code: "FMCCD" },
+  "csi.culture": { name: "교양·오락·문화비 지출전망CSI", code: "FMCCG" },
+};
+const SRC_CSI = "한국은행 소비자동향조사 · ECOS 511Y002 (100 = 장기평균, 100 보다 크면 낙관)";
+
+WEEKLY_NAMES["wk.cinema.total"] = "극장 관객수";
+WEEKLY_NAMES["wk.cinema.total.ma4"] = "극장 관객수 4주 평균";
+WEEKLY_NAMES["wk.cinema.sales"] = "극장 매출액";
+
+const nameOf = (key: string): string => IND[key]?.name ?? WEEKLY_NAMES[key] ?? CSI[key]?.name ?? key;
+
+const SRC_WEEKLY_CARD = "국가데이터처 나우캐스트 신용카드 이용금액(신한카드) — 52주 전 같은 주 대비";
+const SRC_WEEKLY_MERCHANT = "국가데이터처 나우캐스트 가맹점 카드매출액(신한카드·한국정보통신) — 52주 전 같은 주 대비";
+
+function weeklySections(): SectionSpec[] {
+  const card = (code: string, title: string): BlockSpec => ({
+    title,
+    source: SRC_WEEKLY_CARD,
+    primary: `wk.card.${code}`,
+    lines: [`wk.card.${code}.ma4`, `wk.merchant.${code}`],
+    card: `wk.merchant.${code}`,
+  });
+  return [
+    {
+      id: "total",
+      title: "전체",
+      blocks: [
+        card("total", "카드 이용금액 — 전체"),
+        { title: "가맹점 카드매출액 — 전체", source: SRC_WEEKLY_MERCHANT, primary: "wk.merchant.total", lines: ["wk.merchant.total.ma4"] },
+      ],
+    },
+    { id: "food", title: "식품 — 내식 · 외식 (카드 기준)", blocks: [card("01", "내식 — 식료품 및 음료"), card("111", "외식 — 음식 및 음료서비스")] },
+    { id: "fashion", title: "패션 (카드 기준)", blocks: [card("03", "의류 및 신발")] },
+    { id: "leisure", title: "여가 — 문화 · 극장 · 숙박 (카드 · 극장 관객수 기준)", blocks: [
+        card("09", "오락 스포츠 및 문화"),
+        {
+          title: "극장 — 관객수",
+          source: "영화진흥위원회 영화관입장권통합전산망(KOBIS) 일별 총관객수·매출액 — 주 기준일(금요일)까지 7일 합계, 52주 전 같은 주 대비",
+          primary: "wk.cinema.total",
+          lines: ["wk.cinema.total.ma4", "wk.card.09"],
+          details: ["wk.cinema.sales"],
+          // 극장 관객수·매출은 참고지표 — 카드 지표를 맨 왼쪽에 둔다 (사용자 지시, 2026-11-30)
+          metricOrder: ["wk.card.09", "wk.cinema.total", "wk.cinema.total.ma4", "wk.cinema.sales"],
+        },
+        card("112", "숙박 서비스"),
+      ],
+    },
+  ];
+}
+const WEEKLY_OTHERS: Array<{ group: string; key: string }> = [
+  { group: "카드 이용금액", key: "wk.card.06" },
+  { group: "카드 이용금액", key: "wk.card.10" },
+  { group: "가맹점 카드매출액", key: "wk.merchant.06" },
+  { group: "가맹점 카드매출액", key: "wk.merchant.10" },
+];
+
+type BlockSpec = {
+  title: string;
+  source: string;
+  primary: string;
+  /** 차트에 선으로 겹치는 지표 */
+  lines?: string[];
+  /** 수치 칸과 [세부] 문장에 쓰는 하위 항목 */
+  details?: string[];
+  /** 같은 분야의 카드 지표 — [카드] 문장 */
+  card?: string;
+  /** 같은 지표의 불변지수 — [가격 효과] 문장 */
+  real?: string;
+  /** 같은 분야의 지출전망 CSI — [지출전망] 문장 */
+  csi?: string;
+  /** 수치 칸의 순서를 따로 정할 때 (왼쪽부터) — 없으면 주 지표 · 불변 · 세부 · 선 순서로 네 칸 */
+  metricOrder?: string[];
+};
+type SectionSpec = { id: string; title: string; blocks: BlockSpec[] };
+
+const SRC_RETAIL = "국가데이터처 산업활동동향 소매판매액지수(경상) · KOSIS DT_1K41012 (키가 없으면 ECOS 901Y100)";
+const SRC_SERVICE = "국가데이터처 산업활동동향 서비스업생산지수(경상) · KOSIS DT_1KC2020 (키가 없으면 ECOS 901Y038)";
+const SRC_CARD = "국가데이터처 나우캐스트 신용카드 이용금액(신한카드) — 주간 지수를 월·분기로 평균";
+const SRC_NA = "한국은행 국민계정(원계열, 명목) · ECOS 200Y109 · 200Y142 — 명목은 잠정치부터 나와 실질 속보보다 한 분기 늦다";
+
+function sections(mode: Mode): SectionSpec[] {
+  const q = mode === "quarterly";
+  return [
+    {
+      id: "total",
+      title: "전체",
+      blocks: [
+        ...(q ? [{ title: "민간소비 (국민계정, 명목)", source: SRC_NA, primary: "na.private", lines: ["retail.total"] }] : []),
+        { title: "재화 소비 — 소매판매", source: SRC_RETAIL, primary: "retail.total", lines: ["retail.total.real"], real: "retail.total.real", card: "card.total" },
+        { title: "서비스 소비 — 서비스업생산", source: SRC_SERVICE, primary: "service.total", lines: ["service.total.real"], real: "service.total.real" },
+        { title: "카드 이용금액 (월간화)", source: SRC_CARD, primary: "card.total", lines: ["retail.total"] },
+      ],
+    },
+    {
+      id: "food",
+      title: "식품 — 내식 · 외식",
+      blocks: [
+        { title: "내식 — 음식료품 소매판매", source: SRC_RETAIL, primary: "retail.food", lines: ["card.food"], card: "card.food", real: "retail.food.real" },
+        {
+          title: "외식 — 음식점 및 주점업",
+          source: SRC_SERVICE,
+          primary: "service.dining",
+          lines: ["card.dining"],
+          details: ["service.restaurant", "service.bar"],
+          card: "card.dining",
+          real: "service.dining.real",
+          csi: "csi.dining",
+        },
+        ...(q ? [{ title: "가계 식품 지출 (국민계정)", source: SRC_NA, primary: "na.food", lines: ["na.dining"], details: ["na.dining"] }] : []),
+      ],
+    },
+    {
+      id: "beauty",
+      title: "뷰티",
+      blocks: [
+        { title: "화장품 소매판매", source: SRC_RETAIL, primary: "retail.cosmetics", lines: ["retail.total"], real: "retail.cosmetics.real" },
+        { title: "미용 서비스 — 미용·욕탕업", source: SRC_SERVICE, primary: "service.beauty", lines: ["service.total"] },
+        ...(q ? [{ title: "가계 개인미용·기타 지출 (국민계정)", source: SRC_NA, primary: "na.beauty" }] : []),
+      ],
+    },
+    {
+      id: "fashion",
+      title: "패션",
+      blocks: [
+        { title: "의복 소매판매", source: SRC_RETAIL, primary: "retail.clothing", lines: ["card.fashion"], card: "card.fashion", real: "retail.clothing.real", csi: "csi.clothing" },
+        { title: "신발 및 가방 소매판매", source: SRC_RETAIL, primary: "retail.shoesbags", lines: ["retail.clothing"], details: ["retail.shoes", "retail.bags"] },
+        ...(q ? [{ title: "가계 의류·신발 지출 (국민계정)", source: SRC_NA, primary: "na.fashion" }] : []),
+      ],
+    },
+    {
+      id: "leisure",
+      title: "여가 — 문화 · 극장 · 여행 · 숙박",
+      blocks: [
+        {
+          title: "문화·여가 — 예술·스포츠·여가 서비스업",
+          source: SRC_SERVICE,
+          primary: "service.leisure",
+          lines: ["card.leisure"],
+          details: ["service.arts", "service.sports", "service.amusement"],
+          card: "card.leisure",
+          csi: "csi.culture",
+        },
+        {
+          title: "극장 — 관객수",
+          source: "영화진흥위원회 영화관입장권통합전산망(KOBIS) 월별 총관객수·매출액",
+          primary: "cinema.total",
+          lines: ["cinema.sales"],
+          details: ["cinema.korean", "cinema.sales"],
+        },
+        { title: "극장·콘텐츠 — 영화·영상 제작·배급·상영업", source: SRC_SERVICE, primary: "service.cinema", lines: ["cinema.total"] },
+        { title: "여행 — 여행사·여행보조 서비스업", source: SRC_SERVICE, primary: "service.travel", lines: ["service.airpax"], details: ["service.airpax"], csi: "csi.travel" },
+        { title: "숙박 — 숙박업", source: SRC_SERVICE, primary: "service.lodging", lines: ["card.lodging"], card: "card.lodging" },
+        ...(q ? [{ title: "가계 오락·스포츠·문화 지출 (국민계정)", source: SRC_NA, primary: "na.leisure", lines: ["na.dining"] }] : []),
+      ],
+    },
+  ];
+}
+
+/** 심층 분석 분야의 대표 지표 — 핵심 메시지의 강세·약세 순위에 쓴다 */
+const CATEGORY_REP: Array<{ label: string; key: string }> = [
+  { label: "내식(음식료품)", key: "retail.food" },
+  { label: "외식(음식점·주점)", key: "service.dining" },
+  { label: "뷰티(화장품)", key: "retail.cosmetics" },
+  { label: "패션(의복)", key: "retail.clothing" },
+  { label: "여가(예술·스포츠·여가)", key: "service.leisure" },
+  { label: "여행(여행사)", key: "service.travel" },
+  { label: "숙박", key: "service.lodging" },
+];
+
+/** 그 밖의 품목 — 표 한 줄씩 */
+const OTHERS: Array<{ group: string; key: string }> = [
+  { group: "소매판매", key: "retail.car" },
+  { group: "소매판매", key: "retail.appliance" },
+  { group: "소매판매", key: "retail.telecom" },
+  { group: "소매판매", key: "retail.furniture" },
+  { group: "소매판매", key: "retail.hobby" },
+  { group: "소매판매", key: "retail.medicine" },
+  { group: "소매판매", key: "retail.books" },
+  { group: "소매판매", key: "retail.fuel" },
+  { group: "서비스업생산", key: "service.trade" },
+  { group: "서비스업생산", key: "service.nonstore" },
+  { group: "서비스업생산", key: "service.health" },
+  { group: "서비스업생산", key: "service.education" },
+  { group: "카드 이용금액", key: "card.health" },
+  { group: "카드 이용금액", key: "card.education" },
+];
+
+// ───────────────────────── 기간 · 계열 ─────────────────────────
+
+/** 전년동기대비 % 계열 — p 는 "2026-09"(월) 또는 "2026Q3"(분기), 오름차순 */
+type Yoy = Array<{ p: string; v: number }>;
+type Level = Array<{ p: string; v: number }>;
+
+const prevYear = (p: string) => `${Number(p.slice(0, 4)) - 1}${p.slice(4)}`;
+const quarterOf = (month: string) => `${month.slice(0, 4)}Q${Math.ceil(Number(month.slice(5, 7)) / 3)}`;
+
+function yoyOf(levels: Level): Yoy {
+  const byP = new Map(levels.map((x) => [x.p, x.v]));
+  const out: Yoy = [];
+  for (const { p, v } of levels) {
+    const base = byP.get(prevYear(p));
+    if (base === undefined || base === 0) continue;
+    out.push({ p, v: Number(((v / base - 1) * 100).toFixed(1)) });
+  }
+  return out;
+}
+
+function monthlyLevels(points: Point[]): Level {
+  return points.map((point) => ({ p: point.date.slice(0, 7), v: point.value }));
+}
+
+/** 월 지수 → 분기 평균. 석 달이 다 있는 분기만 */
+function quarterlyLevels(monthly: Level): Level {
+  const groups = new Map<string, number[]>();
+  for (const { p, v } of monthly) {
+    const key = quarterOf(p);
+    groups.set(key, [...(groups.get(key) ?? []), v]);
+  }
+  return [...groups]
+    .filter(([, values]) => values.length === 3)
+    .map(([p, values]) => ({ p, v: values.reduce((a, b) => a + b, 0) / 3 }))
+    .sort((a, b) => a.p.localeCompare(b.p));
+}
+
+type CardSeries = { monthly: Yoy; quarterly: Yoy; provisional: { p: string; weeks: number } | null };
+
+/** 카드 주간(2020.1 대비 %) → 월간·분기 전년동기대비. 덜 찬 마지막 달은 52주 전 같은 주들과 견준 잠정치 */
+function cardSeries(weekly: Point[]): CardSeries {
+  if (!weekly.length) return { monthly: [], quarterly: [], provisional: null };
+  const index = weekly.map((point) => ({ date: point.date, value: 100 + point.value }));
+  const byDate = new Map(index.map((x) => [x.date, x.value]));
+  const lastMonth = index.at(-1)!.date.slice(0, 7);
+  const lastDate = index.at(-1)!.date;
+  // 마지막 주 다음 주가 다음 달이면 그 달은 다 찬 것이다
+  const nextWeek = new Date(Date.parse(`${lastDate}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 7);
+  const lastComplete = nextWeek !== lastMonth;
+
+  const groups = new Map<string, number[]>();
+  for (const { date, value } of index) {
+    const key = date.slice(0, 7);
+    groups.set(key, [...(groups.get(key) ?? []), value]);
+  }
+  const avg = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  const levels: Level = [...groups]
+    .filter(([p]) => p !== lastMonth || lastComplete)
+    .map(([p, values]) => ({ p, v: avg(values) }))
+    .sort((a, b) => a.p.localeCompare(b.p));
+  const monthly = yoyOf(levels);
+
+  let provisional: CardSeries["provisional"] = null;
+  if (!lastComplete) {
+    const weeks = index.filter((x) => x.date.slice(0, 7) === lastMonth);
+    const pairs = weeks
+      .map((week) => {
+        const yearAgo = new Date(Date.parse(`${week.date}T00:00:00Z`) - 364 * 86_400_000).toISOString().slice(0, 10);
+        return { now: week.value, base: byDate.get(yearAgo) };
+      })
+      .filter((pair): pair is { now: number; base: number } => pair.base !== undefined && pair.base !== 0);
+    if (pairs.length) {
+      const value = (avg(pairs.map((x) => x.now)) / avg(pairs.map((x) => x.base)) - 1) * 100;
+      monthly.push({ p: lastMonth, v: Number(value.toFixed(1)) });
+      provisional = { p: lastMonth, weeks: pairs.length };
+    }
+  }
+  return { monthly, quarterly: yoyOf(quarterlyLevels(levels)), provisional };
+}
+
+// ───────────────────────── 글 ─────────────────────────
+
+const fmt = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)}%`;
+const fmtGap = (value: number) => `${Math.abs(value).toFixed(1)}%p`;
+const toneOf = (value: number, eps = 0.05): BriefTone => (value > eps ? "up" : value < -eps ? "down" : "flat");
+
+/** 받침에 맞춘 조사 — josa("소매판매", "은", "는") */
+function josa(word: string, withFinal: string, withoutFinal: string): string {
+  const hangul = [...word].reverse().find((ch) => ch >= "가" && ch <= "힣");
+  if (!hangul) return withoutFinal;
+  return (hangul.charCodeAt(0) - 0xac00) % 28 ? withFinal : withoutFinal;
+}
+const topic = (word: string) => `${word}${josa(word, "은", "는")}`;
+const subject = (word: string) => `${word}${josa(word, "이", "가")}`;
+
+type Words = {
+  yoy: string;
+  prev: string;
+  unit: string;
+  /** [추세]에서 견주는 평균의 길이 */
+  trend: number;
+  /** "같은 달" · "같은 분기" · "같은 주" */
+  same: string;
+  /** 견주는 지표 문장의 꼬리표 */
+  compareTag: string;
+  periodText: (p: string) => string;
+  chartLabel: (p: string) => string;
+};
+const WORDS: Record<Mode, Words> = {
+  weekly: {
+    yoy: "전년동기비",
+    prev: "전주",
+    unit: "주",
+    trend: 4,
+    same: "같은 주",
+    compareTag: "가맹점 비교",
+    periodText: (p) => `${Number(p.slice(5, 7))}/${Number(p.slice(8, 10))}주`,
+    chartLabel: (p) => `${Number(p.slice(5, 7))}/${Number(p.slice(8, 10))}`,
+  },
+  monthly: {
+    yoy: "전년동월비",
+    prev: "전월",
+    unit: "개월",
+    trend: 3,
+    same: "같은 달",
+    compareTag: "카드 비교",
+    periodText: (p) => `${Number(p.slice(5, 7))}월`,
+    chartLabel: (p) => `${p.slice(2, 4)}.${Number(p.slice(5, 7))}`,
+  },
+  quarterly: {
+    yoy: "전년동기비",
+    prev: "전분기",
+    unit: "분기",
+    trend: 3,
+    same: "같은 분기",
+    compareTag: "카드 비교",
+    periodText: (p) => `${p.slice(5)}분기`,
+    chartLabel: (p) => `${p.slice(2, 4)}.${p.slice(5)}Q`,
+  },
+};
+
+/** 직전 기간과 견준 움직임 — "증가폭 확대" 등 */
+function moveOf(latest: number, previous: number): { text: string; tone: BriefTone } {
+  const diff = latest - previous;
+  if (latest > 0 && previous > 0) {
+    if (diff > 0.3) return { text: "증가폭 확대", tone: "up" };
+    if (diff < -0.3) return { text: "증가폭 축소", tone: "down" };
+    return { text: "비슷한 증가세 유지", tone: "flat" };
+  }
+  if (latest > 0 && previous <= 0) return { text: "증가 전환", tone: "up" };
+  if (latest <= 0 && previous > 0) return { text: latest === 0 ? "보합으로 둔화" : "감소 전환", tone: "down" };
+  if (diff > 0.3) return { text: "감소폭 축소", tone: "up" };
+  if (diff < -0.3) return { text: "감소폭 확대", tone: "down" };
+  return { text: "비슷한 감소세 지속", tone: "flat" };
+}
+
+/** 끝에서부터 같은 부호가 이어진 기간 수 */
+function streakOf(series: Yoy): { n: number; sign: 1 | -1 } | null {
+  const last = series.at(-1);
+  if (!last || last.v === 0) return null;
+  const sign = last.v > 0 ? 1 : -1;
+  let n = 0;
+  for (let i = series.length - 1; i >= 0 && Math.sign(series[i].v) === sign; i -= 1) n += 1;
+  return { n, sign };
+}
+
+/** 최근치가 최근 몇 기간 가운데 가장 높은지/낮은지 — 6기간 이상일 때만 */
+function extremeOf(series: Yoy): { n: number; kind: "최고" | "최저" } | null {
+  const last = series.at(-1);
+  if (!last || series.length < 6) return null;
+  let high = 1;
+  let low = 1;
+  for (let i = series.length - 2; i >= 0 && series[i].v < last.v; i -= 1) high += 1;
+  for (let i = series.length - 2; i >= 0 && series[i].v > last.v; i -= 1) low += 1;
+  const cap = Math.min(series.length, 60);
+  if (high >= 6 && high >= low) return { n: Math.min(high, cap), kind: "최고" };
+  if (low >= 6) return { n: Math.min(low, cap), kind: "최저" };
+  return null;
+}
+
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+
+type Ctx = {
+  mode: Mode;
+  words: Words;
+  get: (key: string) => Yoy;
+  provisional: Map<string, { p: string; weeks: number }>;
+  /** 수준 지표(소비자심리지수 등) — 없으면 빈 배열 */
+  level?: (key: string) => Level;
+};
+
+const fmtLevel = (value: number) => value.toFixed(1);
+/** "103.1로" · "105.0으로" — 끝 숫자의 받침(영·삼·육)에 맞춘다 */
+const levelRo = (value: number) => `${fmtLevel(value)}${/[036]$/.test(fmtLevel(value)) ? "으로" : "로"}`;
+const fmtAbsPoint = (value: number) => `${Math.abs(value).toFixed(1)}p`;
+const fmtPoint = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)}p`;
+
+/** 소비자심리지수 블록 — 수준(100 기준)과 전기 대비 변화로 읽는다 */
+function sentimentBlockOf(ctx: Ctx): BriefBlock | null {
+  const level = ctx.level;
+  if (!level) return null;
+  const { words } = ctx;
+  const ccsi = level("csi.ccsi");
+  if (ccsi.length < 2) return null;
+  const latest = ccsi.at(-1)!;
+  const previous = ccsi.at(-2)!;
+  const diff = latest.v - previous.v;
+  const period = words.periodText(latest.p);
+  const insights: BriefInsight[] = [];
+
+  // 연속 상승·하락, 최근 몇 기간來 최고·최저
+  let run = 1;
+  for (let i = ccsi.length - 2; i > 0 && Math.sign(ccsi[i].v - ccsi[i - 1].v) === Math.sign(diff) && diff !== 0; i -= 1) run += 1;
+  const asYoy: Yoy = ccsi;
+  const extreme = extremeOf(asYoy);
+  let flow = `소비자심리지수는 ${period} ${levelRo(latest.v)} ${words.prev}(${fmtLevel(previous.v)})보다 ${
+    Math.abs(diff) < 0.05 ? "변화 없음" : `${fmtAbsPoint(diff)} ${diff > 0 ? "상승" : "하락"}`
+  }, 기준선 100을 ${latest.v >= 100 ? "상회(낙관 우세)" : "하회(비관 우세)"}`;
+  if (run >= 3) flow += `, ${run}${words.unit} 연속 ${diff > 0 ? "상승" : "하락"}`;
+  if (extreme) flow += ` — 최근 ${extreme.n}${words.unit}來 ${extreme.kind}`;
+  insights.push({ tag: "최근 흐름", text: flow, tone: toneOf(diff) });
+
+  if (ccsi.length >= 6) {
+    const recent = mean(ccsi.slice(-3).map((x) => x.v));
+    const before = mean(ccsi.slice(-6, -3).map((x) => x.v));
+    const gap = recent - before;
+    insights.push({
+      tag: "추세",
+      text:
+        Math.abs(gap) < 0.5
+          ? `최근 3${words.unit} 평균 ${levelRo(recent)} 직전 3${words.unit}(${fmtLevel(before)})와 비슷해 횡보`
+          : `최근 3${words.unit} 평균 ${levelRo(recent)} 직전 3${words.unit}(${fmtLevel(before)})보다 ${fmtAbsPoint(gap)} ${gap > 0 ? "높아 개선 흐름" : "낮아 악화 흐름"}`,
+      tone: Math.abs(gap) < 0.5 ? "flat" : gap > 0 ? "up" : "down",
+    });
+  }
+
+  // 구성 지수 — 생활형편 · 가계수입전망 · 소비지출전망
+  const parts = ["csi.spend", "csi.living", "csi.income"]
+    .map((key) => ({ key, series: level(key) }))
+    .filter((item) => item.series.length >= 2 && item.series.at(-1)!.p === latest.p)
+    .map((item) => ({ name: nameOf(item.key).replace(/CSI$/, ""), at: item.series.at(-1)!.v, change: item.series.at(-1)!.v - item.series.at(-2)!.v }));
+  if (parts.length) {
+    insights.push({
+      tag: "구성 지수",
+      text: parts.map((part) => `${part.name} ${fmtLevel(part.at)}(${fmtPoint(part.change)})`).join(", "),
+      tone: "flat",
+    });
+  }
+
+  // 품목별 지출전망 가운데 가장 높은 것·낮은 것
+  const outlooks = ["csi.durables", "csi.clothing", "csi.dining", "csi.travel", "csi.culture"]
+    .map((key) => ({ key, series: level(key) }))
+    .filter((item) => item.series.length >= 2 && item.series.at(-1)!.p === latest.p)
+    .map((item) => ({ name: nameOf(item.key).replace(/ 지출전망CSI$/, ""), at: item.series.at(-1)!.v, change: item.series.at(-1)!.v - item.series.at(-2)!.v }))
+    .sort((a, b) => b.at - a.at);
+  if (outlooks.length >= 2) {
+    const top = outlooks[0];
+    const bottom = outlooks.at(-1)!;
+    insights.push({
+      tag: "품목별 지출전망",
+      text: `${subject(top.name)} ${fmtLevel(top.at)}(${fmtPoint(top.change)})로 가장 높고 ${subject(bottom.name)} ${fmtLevel(bottom.at)}(${fmtPoint(bottom.change)})로 가장 낮음`,
+      tone: "flat",
+    });
+  }
+
+  // 공식 소비 통계보다 앞선 기간까지 나와 있으면 알린다
+  const retail = ctx.get("retail.total").at(-1);
+  if (retail && latest.p > retail.p) {
+    insights.push({
+      tag: "선행성",
+      text: `소매판매·서비스업생산은 ${words.periodText(retail.p)}까지 나왔고 심리는 ${period}까지 — ${words.periodText(retail.p)} 이후 심리는 ${
+        latest.v > (ccsi.find((x) => x.p === retail.p)?.v ?? latest.v) ? "더 높아진" : latest.v < (ccsi.find((x) => x.p === retail.p)?.v ?? latest.v) ? "더 낮아진" : "같은"
+      } 수준`,
+      tone: "flat",
+    });
+  }
+
+  const count = ctx.mode === "quarterly" ? 9 : 13;
+  const periods = ccsi.slice(-count).map((x) => x.p);
+  const valuesOf = (key: string) => {
+    const byP = new Map(level(key).map((x) => [x.p, x.v]));
+    return periods.map((p) => (byP.has(p) ? Number((byP.get(p)! - 100).toFixed(1)) : null));
+  };
+  const spend = level("csi.spend").at(-1);
+  const metrics: BriefMetric[] = [
+    { label: `소비자심리지수 · ${period}`, value: fmtLevel(latest.v), sub: `${words.prev}比 ${fmtPoint(diff)}`, tone: toneOf(diff) },
+    ...(spend && level("csi.spend").length >= 2
+      ? [
+          {
+            label: `소비지출전망CSI · ${words.periodText(spend.p)}`,
+            value: fmtLevel(spend.v),
+            sub: `${words.prev}比 ${fmtPoint(spend.v - level("csi.spend").at(-2)!.v)}`,
+            tone: toneOf(spend.v - level("csi.spend").at(-2)!.v),
+          },
+        ]
+      : []),
+  ];
+  return {
+    title: "소비심리 — 소비자심리지수",
+    source: SRC_CSI,
+    metrics,
+    insights,
+    chart: {
+      unit: "기준선 100 대비, p",
+      periods: periods.map(words.chartLabel),
+      bar: { label: "소비자심리지수 − 100", values: valuesOf("csi.ccsi") },
+      lines: [{ label: "소비지출전망CSI − 100", values: valuesOf("csi.spend") }],
+    },
+  };
+}
+
+function blockOf(spec: BlockSpec, ctx: Ctx): BriefBlock | null {
+  const { words, get } = ctx;
+  const primary = get(spec.primary);
+  if (primary.length < 2) return null;
+  const name = nameOf(spec.primary);
+  const latest = primary.at(-1)!;
+  const previous = primary.at(-2)!;
+  const move = moveOf(latest.v, previous.v);
+  const period = words.periodText(latest.p);
+  const provisional = ctx.provisional.get(spec.primary);
+  const provisionalNote = provisional && provisional.p === latest.p ? `(${provisional.weeks}주 잠정)` : "";
+
+  const insights: BriefInsight[] = [];
+
+  // [최근 흐름]
+  {
+    const streak = streakOf(primary);
+    const extreme = provisionalNote ? null : extremeOf(primary);
+    let text = `${topic(name)} ${period} ${words.yoy} ${fmt(latest.v)}${provisionalNote}로 ${words.prev}(${fmt(previous.v)})보다 ${move.text}`;
+    if (streak && streak.n >= 3) text += `, ${streak.n}${words.unit} 연속 ${streak.sign > 0 ? "증가" : "감소"}`;
+    if (extreme) text += ` — 최근 ${extreme.n}${words.unit}來 ${extreme.kind}`;
+    insights.push({ tag: "최근 흐름", text, tone: move.tone });
+  }
+
+  // [추세] 최근 3기간 평균과 직전 3기간 평균
+  if (primary.length >= words.trend * 2) {
+    const n = words.trend;
+    const recent = mean(primary.slice(-n).map((x) => x.v));
+    const before = mean(primary.slice(-n * 2, -n).map((x) => x.v));
+    const diff = recent - before;
+    const text =
+      Math.abs(diff) < 0.5
+        ? `최근 ${n}${words.unit} 평균 ${fmt(recent)}로 직전 ${n}${words.unit}(${fmt(before)})와 비슷해 횡보`
+        : `최근 ${n}${words.unit} 평균 ${fmt(recent)}로 직전 ${n}${words.unit}(${fmt(before)})보다 ${fmtGap(diff)} ${diff > 0 ? "높아 개선 흐름" : "낮아 둔화 흐름"}`;
+    insights.push({ tag: "추세", text, tone: Math.abs(diff) < 0.5 ? "flat" : diff > 0 ? "up" : "down" });
+  }
+
+  // [가격 효과] 경상(금액)과 불변(물량)의 차
+  if (spec.real) {
+    const real = get(spec.real).find((x) => x.p === latest.p);
+    if (real) {
+      const gap = latest.v - real.v;
+      let text = `불변(물량) 기준은 ${fmt(real.v)}로 경상과 ${fmtGap(gap)} 차`;
+      if (latest.v > 0 && real.v <= 0) text += " — 금액은 늘었지만 물량은 줄어 가격 상승분이 증가를 설명";
+      else if (latest.v <= 0 && real.v < latest.v) text += " — 물량 감소가 금액 감소보다 커 가격은 오른 상태";
+      else if (gap >= 1.5) text += ` — 증가분 가운데 약 ${fmtGap(gap)}는 가격 상승 몫`;
+      else if (gap <= -1.0) text += " — 가격 하락에도 물량이 늘어난 모습";
+      else text += " — 가격 영향이 작고 물량이 함께 움직임";
+      // 견줌 문장은 방향 화살표를 붙이지 않는다(tone flat) — 화살표는 흐름을 말하는 문장에만
+      insights.push({ tag: "가격 효과", text, tone: "flat" });
+    }
+  }
+
+  // [세부] 하위 항목의 강약
+  const details = (spec.details ?? [])
+    .map((key) => ({ key, name: nameOf(key), series: get(key) }))
+    .filter((item) => item.series.length >= 2);
+  if (details.length >= 2) {
+    const ranked = details.map((item) => ({ name: item.name, at: item.series.at(-1)! })).sort((a, b) => b.at.v - a.at.v);
+    const top = ranked[0];
+    const bottom = ranked.at(-1)!;
+    insights.push({
+      tag: "세부",
+      text: `${subject(top.name)} ${fmt(top.at.v)}로 가장 강하고 ${subject(bottom.name)} ${fmt(bottom.at.v)}로 가장 약함(${words.periodText(top.at.p)} 기준)`,
+      tone: "flat",
+    });
+  } else if (details.length === 1) {
+    const item = details[0];
+    const at = item.series.at(-1)!;
+    const before = item.series.at(-2)!;
+    insights.push({
+      tag: "세부",
+      text: `${topic(item.name)} ${words.periodText(at.p)} ${fmt(at.v)}로 ${words.prev}(${fmt(before.v)})보다 ${moveOf(at.v, before.v).text}`,
+      tone: moveOf(at.v, before.v).tone,
+    });
+  }
+
+  // [규모] 극장 관객수는 증감률만으로는 감이 안 온다 — 관객 수와 매출액의 크기를 함께 적는다
+  if (spec.primary === "wk.cinema.total" && ctx.level) {
+    const admissions = ctx.level("wk.cinema.total").find((x) => x.p === latest.p);
+    const sales = ctx.level("wk.cinema.sales").find((x) => x.p === latest.p);
+    if (admissions) {
+      insights.push({
+        tag: "규모",
+        text: `${period} 극장 관객은 ${Math.round(admissions.v / 10_000).toLocaleString("ko-KR")}만 명${sales ? `, 매출액 ${Math.round(sales.v / 100_000_000).toLocaleString("ko-KR")}억원` : ""} (7일 합계)`,
+        tone: "flat",
+      });
+    }
+  }
+  if (spec.primary === "cinema.total" && ctx.level) {
+    const perPeriod = ctx.mode === "quarterly" ? 3 : 1; // 분기 수준은 월 평균으로 들어 있다
+    const admissions = ctx.level("cinema.total").find((x) => x.p === latest.p);
+    const sales = ctx.level("cinema.sales").find((x) => x.p === latest.p);
+    const korean = ctx.level("cinema.korean").find((x) => x.p === latest.p);
+    if (admissions) {
+      const total = admissions.v * perPeriod;
+      let text = `${period} 극장 관객은 ${Math.round(total / 10_000).toLocaleString("ko-KR")}만 명`;
+      if (sales) text += `, 매출액 ${Math.round((sales.v * perPeriod) / 100_000_000).toLocaleString("ko-KR")}억원`;
+      if (korean) text += ` — 한국영화 비중 ${((korean.v / admissions.v) * 100).toFixed(0)}%`;
+      insights.push({ tag: "규모", text, tone: "flat" });
+    }
+  }
+
+  // [지출전망] 같은 분야의 지출전망 CSI (수준 지표)
+  if (spec.csi && ctx.level) {
+    const csi = ctx.level(spec.csi);
+    if (csi.length >= 2) {
+      const at = csi.at(-1)!;
+      const change = at.v - csi.at(-2)!.v;
+      insights.push({
+        tag: "지출전망",
+        text: `${nameOf(spec.csi)}는 ${words.periodText(at.p)} ${levelRo(at.v)} ${words.prev}보다 ${Math.abs(change) < 0.05 ? "변화 없음" : `${fmtAbsPoint(change)} ${change > 0 ? "상승" : "하락"}`} — 기준선 100 ${at.v >= 100 ? "상회" : "하회"}`,
+        tone: toneOf(change),
+      });
+    }
+  }
+
+  // [카드] 같은 분야 카드 지표 — 같은 기간의 차, 그리고 공식 통계보다 앞선 기간의 속보
+  if (spec.card && spec.card !== spec.primary) {
+    const card = get(spec.card);
+    const cardName = nameOf(spec.card);
+    const same = card.find((x) => x.p === latest.p);
+    if (same) {
+      const gap = same.v - latest.v;
+      insights.push({
+        tag: words.compareTag,
+        text: `${words.same} ${topic(cardName)} ${fmt(same.v)}로 ${name}보다 ${fmtGap(gap)} ${gap >= 0 ? "높음" : "낮음"}${
+          Math.sign(same.v) !== Math.sign(latest.v) && same.v !== 0 && latest.v !== 0 ? " — 방향이 엇갈림" : ""
+        }`,
+        tone: "flat",
+      });
+    }
+    const ahead = card.filter((x) => x.p > latest.p);
+    if (ahead.length) {
+      const next = ahead.at(-1)!;
+      const base = card.filter((x) => x.p < next.p).at(-1);
+      const cardProvisional = ctx.provisional.get(spec.card);
+      const tag = cardProvisional && cardProvisional.p === next.p ? `(${cardProvisional.weeks}주 잠정)` : "";
+      if (base) {
+        const nextMove = moveOf(next.v, base.v);
+        insights.push({
+          tag: "카드 속보",
+          text: `공식 통계가 나오기 전인 ${words.periodText(next.p)} ${topic(cardName)} ${fmt(next.v)}${tag}로 ${words.periodText(base.p)}(${fmt(base.v)})보다 ${nextMove.text}`,
+          tone: nextMove.tone,
+        });
+      }
+    }
+  }
+
+  // 수치 칸 — 주 지표 + 선·세부 항목(최대 4칸)
+  const metricKeys = spec.metricOrder ?? [spec.primary, ...new Set([...(spec.real ? [spec.real] : []), ...(spec.details ?? []), ...(spec.lines ?? [])])].slice(0, 4);
+  const metrics: BriefMetric[] = [];
+  for (const key of metricKeys) {
+    const series = get(key);
+    const at = series.at(-1);
+    if (!at) continue;
+    const before = series.at(-2);
+    const mark = ctx.provisional.get(key)?.p === at.p ? " 잠정" : "";
+    metrics.push({
+      label: `${nameOf(key)} · ${words.periodText(at.p)}${mark}`,
+      value: fmt(at.v),
+      sub: before ? `${words.prev} ${fmt(before.v)}` : undefined,
+      tone: toneOf(at.v),
+    });
+  }
+
+  return { title: spec.title, source: spec.source, metrics, insights, chart: chartOf(spec, ctx) };
+}
+
+/*
+ * 그래프의 사건 표시 — 명절(설·추석)과 지원금·소비쿠폰 지급 (사용자 지시, 2026-11-30). 나우캐스트 포털이 주석으로 다는 사건 목록을 쓴다.
+ * 값이 전년동기비라서 1년 전의 사건도 영향을 준다(기저) — 올해 사건은 진하게, 1년 전 같은 때의 사건은 "전년 …"으로 옅게 표시한다.
+ * 추석이 작년엔 10월, 올해는 9월이면 9월은 높게 10월은 낮게 나오는 것이 이 표시로 읽힌다.
+ */
+let chartEvents: NowcastEvent[] = [];
+const EVENT_TYPES = new Set(["02", "04"]);
+
+function periodOfDate(date: string, mode: Mode, periods: string[]): number {
+  if (mode === "weekly") {
+    // 주 기준일(금요일)까지 7일이 한 주
+    return periods.findIndex((p) => date <= p && date > new Date(Date.parse(`${p}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10));
+  }
+  const key = mode === "monthly" ? date.slice(0, 7) : quarterOf(date.slice(0, 7));
+  return periods.indexOf(key);
+}
+
+function eventsFor(periods: string[], mode: Mode): NonNullable<BriefChart["events"]> {
+  const out: NonNullable<BriefChart["events"]> = [];
+  const shortName = (name: string) =>
+    name
+      .replace(/\d{4}년?\s*/g, "")
+      .replace(/\s*지급$/, "")
+      .trim();
+  const shiftYear = (date: string) =>
+    mode === "weekly" ? new Date(Date.parse(`${date}T00:00:00Z`) + 364 * 86_400_000).toISOString().slice(0, 10) : `${Number(date.slice(0, 4)) + 1}${date.slice(4)}`;
+  for (const event of chartEvents) {
+    if (!EVENT_TYPES.has(event.type)) continue;
+    const name = shortName(event.name);
+    const now = periodOfDate(event.start, mode, periods);
+    if (now >= 0) out.push({ index: now, label: name });
+    const past = periodOfDate(shiftYear(event.start), mode, periods);
+    if (past >= 0) out.push({ index: past, label: `전년 ${name}`, past: true });
+  }
+  // 같은 기간에 올해 사건과 1년 전의 같은 사건이 함께 들면(분기 화면의 설·추석) 기저 차이가 없으니 "전년 …"은 뺀다
+  const current = new Set(out.filter((event) => !event.past).map((event) => `${event.index}:${event.label}`));
+  return out.filter((event) => !event.past || !current.has(`${event.index}:${event.label.replace(/^전년 /, "")}`)).sort((a, b) => a.index - b.index);
+}
+
+function chartOf(spec: BlockSpec, ctx: Ctx): BriefChart {
+  const { words, get } = ctx;
+  const count = ctx.mode === "quarterly" ? 9 : 13;
+  const keys = [spec.primary, ...(spec.lines ?? [])];
+  const all = [...new Set(keys.flatMap((key) => get(key).map((x) => x.p)))].sort();
+  const periods = all.slice(-count);
+  const valuesOf = (key: string) => {
+    const byP = new Map(get(key).map((x) => [x.p, x.v]));
+    return periods.map((p) => byP.get(p) ?? null);
+  };
+  const provisional = keys.map((key) => ctx.provisional.get(key)).find((item) => item && item.p === periods.at(-1));
+  return {
+    unit: `${words.yoy}, %`,
+    periods: periods.map(words.chartLabel),
+    bar: { label: nameOf(spec.primary), values: valuesOf(spec.primary) },
+    lines: (spec.lines ?? []).filter((key) => get(key).length).map((key) => ({ label: nameOf(key), values: valuesOf(key) })),
+    events: eventsFor(periods, ctx.mode),
+    ...(provisional ? { provisional: `${words.periodText(provisional.p)} 카드 지표는 ${provisional.weeks}주치 잠정(52주 전 같은 주 대비)` } : {}),
+  };
+}
+
+function sectionOf(spec: SectionSpec, ctx: Ctx): BriefSection | null {
+  const blocks = spec.blocks.map((block) => ({ spec: block, built: blockOf(block, ctx) })).filter((x) => x.built !== null);
+  if (!blocks.length) return null;
+  const parts = blocks.slice(0, 4).map(({ spec: block }) => {
+    const series = ctx.get(block.primary);
+    const latest = series.at(-1)!;
+    const previous = series.at(-2)!;
+    // 주간의 식품·패션·여가는 제목에 "(카드 기준)"을 적었으므로 요약 줄에서는 "카드 · " 머리말을 뗀다 (사용자 지시, 2026-11-30)
+    const name = ctx.mode === "weekly" && spec.id !== "total" ? nameOf(block.primary).replace(/^카드 · /, "") : nameOf(block.primary);
+    return { name, latest, move: moveOf(latest.v, previous.v) };
+  });
+  const signs = new Set(parts.map((part) => Math.sign(part.latest.v)));
+  const verdict = signs.size > 1 ? "지표별로 엇갈린 흐름" : parts[0].latest.v > 0 ? "전반적으로 증가세" : parts[0].latest.v < 0 ? "전반적으로 부진" : "보합";
+  // 기준 기간이 다른 지표(공식 통계보다 한 달 빠른 극장 관객수 등)는 그 기간을 밝힌다
+  const basePeriod = parts[0].latest.p;
+  const summary = `${parts
+    .map((part) => `${part.name} ${fmt(part.latest.v)}(${part.latest.p === basePeriod ? "" : `${ctx.words.periodText(part.latest.p)}, `}${part.move.text})`)
+    .join(", ")} — ${verdict}`;
+  return {
+    id: spec.id,
+    title: spec.title,
+    summary,
+    tone: toneOf(parts[0].latest.v),
+    blocks: blocks.map((x) => x.built!) as BriefBlock[],
+  };
+}
+
+function kpiOf(key: string, ctx: Ctx, source: string, definition: string): BriefKpi | null {
+  const provisionalAt = ctx.provisional.get(key)?.p;
+  const series = ctx.get(key).filter((x) => x.p !== provisionalAt);
+  const latest = series.at(-1);
+  if (!latest) return null;
+  const tail = series.slice(-6);
+  const mark = "";
+  return {
+    label: nameOf(key),
+    value: fmt(latest.v),
+    caption: `${ctx.words.periodText(latest.p)} · ${ctx.words.yoy}${mark}`,
+    tone: toneOf(latest.v),
+    periods: tail.map((x) => ctx.words.chartLabel(x.p)),
+    values: tail.map((x) => x.v),
+    source,
+    definition,
+  };
+}
+
+function otherRowOf(item: { group: string; key: string }, ctx: Ctx): BriefOtherRow | null {
+  const series = ctx.get(item.key);
+  const latest = series.at(-1);
+  if (!latest) return null;
+  const previous = series.at(-2);
+  const move = previous ? moveOf(latest.v, previous.v) : null;
+  const streak = streakOf(series);
+  const extreme = extremeOf(series);
+  const comment = [
+    move?.text,
+    streak && streak.n >= 3 ? `${streak.n}${ctx.words.unit} 연속 ${streak.sign > 0 ? "증가" : "감소"}` : null,
+    extreme ? `${extreme.n}${ctx.words.unit}來 ${extreme.kind}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const avg = (n: number) => (series.length >= n ? Number(mean(series.slice(-n).map((x) => x.v)).toFixed(1)) : null);
+  return {
+    group: item.group,
+    label: nameOf(item.key).replace(/^(카드|가맹점) · /, ""),
+    period: ctx.words.periodText(latest.p),
+    latest: latest.v,
+    previous: previous?.v ?? null,
+    avg3: avg(3),
+    avg12: avg(ctx.mode === "monthly" ? 12 : ctx.mode === "quarterly" ? 4 : 13),
+    spark: series.slice(-13).map((x) => x.v),
+    comment,
+    tone: move?.tone ?? "flat",
+  };
+}
+
+function viewOf(
+  mode: Mode,
+  series: Record<string, Yoy>,
+  provisional: Map<string, { p: string; weeks: number }>,
+  extraNotes: string[],
+  levels: Record<string, Level> = {}
+): BriefView | null {
+  const words = WORDS[mode];
+  const ctx: Ctx = { mode, words, get: (key) => series[key] ?? [], provisional, level: (key) => levels[key] ?? [] };
+  const builtSections = sections(mode)
+    .map((spec) => sectionOf(spec, ctx))
+    .filter((section): section is BriefSection => section !== null);
+  if (!builtSections.length) return null;
+  const sentiment = sentimentBlockOf(ctx);
+  const totalSection = builtSections.find((section) => section.id === "total");
+  if (sentiment && totalSection) totalSection.blocks.push(sentiment);
+  // 소비 여건 — 전체 구간 바로 뒤에
+  const contextAnchor = (ctx.get("retail.total").at(-1) ?? ctx.get("service.total").at(-1) ?? ctx.get("card.total").at(-1))?.p;
+  const periodContext = contextAnchor ? periodContextSectionOf(ctx, contextAnchor) : null;
+  if (periodContext) builtSections.splice(totalSection ? 1 : 0, 0, periodContext.section);
+
+  const retail = ctx.get("retail.total");
+  const service = ctx.get("service.total");
+  const anchor = retail.at(-1) ?? service.at(-1) ?? ctx.get("card.total").at(-1);
+  if (!anchor) return null;
+  const period = words.periodText(anchor.p);
+  const year = anchor.p.slice(0, 4);
+
+  // 핵심 메시지
+  const ranked = CATEGORY_REP.map((item) => ({ ...item, series: ctx.get(item.key) }))
+    .filter((item) => item.series.length >= 2)
+    .map((item) => ({ label: item.label, latest: item.series.at(-1)!, previous: item.series.at(-2)! }))
+    .sort((a, b) => b.latest.v - a.latest.v);
+  const strong = ranked.slice(0, 2);
+  const weak = ranked.slice(-2).reverse();
+  const r = retail.at(-1);
+  const s = service.at(-1);
+  let headline = `${period} 소비`;
+  if (r && s) {
+    const both = r.v > 0 && s.v > 0 ? "모두 증가" : r.v < 0 && s.v < 0 ? "모두 감소" : "방향이 엇갈림";
+    headline += `는 재화(소매판매 ${fmt(r.v)})·서비스(서비스업생산 ${fmt(s.v)}) ${both}`;
+  } else if (r) headline += `는 소매판매 ${fmt(r.v)}`;
+  else if (s) headline += `는 서비스업생산 ${fmt(s.v)}`;
+  if (strong.length && weak.length && strong[0].label !== weak[0].label) {
+    headline += `, 분야별로는 ${strong.map((x) => `${x.label} ${fmt(x.latest.v)}`).join("·")}가 ${strong[0].latest.v > 0 ? "강하고" : "상대적으로 양호하고"} ${weak
+      .map((x) => `${x.label} ${fmt(x.latest.v)}`)
+      .join("·")}가 ${strong[0].latest.v > 0 ? "약함" : "가장 부진"}`;
+  }
+
+  const bullets: BriefInsight[] = [];
+  if (r && retail.length >= 2) {
+    const move = moveOf(r.v, retail.at(-2)!.v);
+    const sMove = s && service.length >= 2 ? moveOf(s.v, service.at(-2)!.v) : null;
+    bullets.push({
+      tag: "전체",
+      text: `소매판매는 ${words.prev}(${fmt(retail.at(-2)!.v)}) 대비 ${move.text}${sMove ? `, 서비스업생산은 ${words.prev}(${fmt(service.at(-2)!.v)}) 대비 ${sMove.text}` : ""}`,
+      tone: move.tone,
+    });
+  }
+  if (strong.length) {
+    bullets.push({
+      tag: "강세 분야",
+      text: strong.map((x) => `${x.label} ${fmt(x.latest.v)}(${moveOf(x.latest.v, x.previous.v).text})`).join(", "),
+      tone: toneOf(strong[0].latest.v),
+    });
+  }
+  if (weak.length) {
+    bullets.push({
+      tag: "약세 분야",
+      text: weak.map((x) => `${x.label} ${fmt(x.latest.v)}(${moveOf(x.latest.v, x.previous.v).text})`).join(", "),
+      tone: toneOf(weak[0].latest.v),
+    });
+  }
+  const card = ctx.get("card.total");
+  const cardAhead = card.filter((x) => x.p > anchor.p).at(-1);
+  if (cardAhead) {
+    const base = card.filter((x) => x.p < cardAhead.p).at(-1);
+    const mark = provisional.get("card.total")?.p === cardAhead.p ? `(${provisional.get("card.total")!.weeks}주 잠정)` : "";
+    if (base) {
+      bullets.push({
+        tag: "카드 속보",
+        text: `공식 통계 이후인 ${words.periodText(cardAhead.p)} 카드 이용금액은 ${fmt(cardAhead.v)}${mark}로 ${words.periodText(base.p)}(${fmt(base.v)})보다 ${moveOf(cardAhead.v, base.v).text}`,
+        tone: moveOf(cardAhead.v, base.v).tone,
+      });
+    }
+  }
+
+  if (periodContext) bullets.push(periodContext.bullet);
+
+  const kpis = [
+    kpiOf("retail.total", ctx, "국가데이터처 · ECOS 901Y100", "소매판매액지수 총지수(경상, 2020=100)의 전년동기대비"),
+    kpiOf("service.total", ctx, "국가데이터처 · ECOS 901Y038", "서비스업생산지수 총지수(경상, 2020=100)의 전년동기대비"),
+    kpiOf("card.total", ctx, "국가데이터처 나우캐스트(신한카드)", "신용카드 이용금액 주간 지수(2020.1=100)를 월·분기로 평균한 값의 전년동기대비"),
+    ...(mode === "quarterly" ? [kpiOf("na.private", ctx, "한국은행 국민계정 · ECOS 200Y109", "민간 최종소비지출(원계열, 명목)의 전년동기대비 — 명목은 실질 속보보다 한 분기 늦게 나온다")] : []),
+  ].filter((kpi): kpi is BriefKpi => kpi !== null);
+  const ccsi = levels["csi.ccsi"] ?? [];
+  if (ccsi.length >= 2) {
+    const at = ccsi.at(-1)!;
+    const change = at.v - ccsi.at(-2)!.v;
+    const tail = ccsi.slice(-6);
+    kpis.push({
+      label: "소비자심리지수",
+      value: fmtLevel(at.v),
+      caption: `${words.periodText(at.p)} · ${words.prev}比 ${fmtPoint(change)}`,
+      tone: toneOf(change),
+      periods: tail.map((x) => words.chartLabel(x.p)),
+      values: tail.map((x) => Number((x.v - 100).toFixed(1))),
+      source: "한국은행 소비자동향조사 · ECOS 511Y002",
+      definition: "100 = 장기평균. 막대는 기준선 100 대비 차(p)",
+    });
+    const tone = toneOf(change);
+    bullets.push({
+      tag: "소비심리",
+      text: `소비자심리지수는 ${words.periodText(at.p)} ${levelRo(at.v)} ${words.prev}보다 ${Math.abs(change) < 0.05 ? "변화 없음" : `${fmtAbsPoint(change)} ${change > 0 ? "상승" : "하락"}`}, 기준선 100 ${at.v >= 100 ? "상회" : "하회"}`,
+      tone,
+    });
+  }
+
+  return {
+    periodLabel: mode === "monthly" ? `${year}년 ${period}` : `${year}년 ${period}`,
+    basis:
+      mode === "monthly"
+        ? "전년동월비 · 모두 명목(경상) 기준 — 소매판매·서비스업생산은 경상지수, 카드는 주간 지수의 월평균"
+        : "전년동기비 · 모두 명목(경상) 기준 — 소매판매·서비스업생산·카드는 월 지수의 분기 평균, 민간소비·가계 지출은 국민계정 명목",
+    headline,
+    bullets,
+    kpis,
+    sections: builtSections,
+    others: OTHERS.map((item) => otherRowOf(item, ctx)).filter((row): row is BriefOtherRow => row !== null),
+    notes: [
+      "문장은 수치에서 규칙으로 뽑은 사실 요약이다 — 직전 대비 방향, 연속 증감, 최근 몇 기간來 최고·최저, 3기간 평균의 흐름, 카드와 공식 통계의 차, 경상과 불변의 차. 원인 해석은 담지 않는다.",
+      "그래프의 세로 점선은 명절(설·추석)과 지원금·소비쿠폰 지급 시점이다(나우캐스트 포털의 사건 목록). 값이 전년동기비라 1년 전 같은 때의 사건도 '전년 …'으로 옅게 표시한다.",
+      "카드 이용금액은 신한카드 한 곳의 자료라 전체 카드 소비와 수준이 다를 수 있다. 덜 찬 달은 그 달에 든 주들을 52주 전 같은 주들과 견준 잠정치다.",
+      ...extraNotes,
+    ],
+  };
+}
+
+/** 주간 점 → 계열(값은 이미 52주 전 대비 %)과 4주 이동평균 */
+function weeklySeriesOf(points: Point[]): { raw: Yoy; ma4: Yoy } {
+  // 월말 날짜만 오는 계열(가맹점 카드매출액의 오락 스포츠 및 문화 — 포털이 월간으로만 준다)은 주간 브리핑에서 뺀다
+  if (points.length > 1 && points.every((point) => Number(point.date.slice(8, 10)) >= 28)) return { raw: [], ma4: [] };
+  const raw: Yoy = points.map((point) => ({ p: point.date, v: Number(point.value.toFixed(1)) }));
+  const ma4: Yoy = raw.map((item, index) => (index < 3 ? null : { p: item.p, v: Number(mean(raw.slice(index - 3, index + 1).map((x) => x.v)).toFixed(1)) })).filter((x): x is { p: string; v: number } => x !== null);
+  return { raw, ma4 };
+}
+
+/*
+ * 주간 소비 여건 — 카드 지표와 함께 볼 만한, 그 주의 소비에 영향을 줄 수 있는 것들 (사용자 지시, 2026-11-30).
+ *   날씨: 5대 도시(서울·부산·대구·광주·대전) 평균의 주 평균기온·강수 — Open-Meteo 재분석 자료(키 없음)
+ *   미세먼지: 서울 PM10·PM2.5 — Open-Meteo 대기질(모형값이라 측정소 값과 다를 수 있다)
+ *   물가: 농축수산물 소매가(주별) — aT 농산물유통정보(KAMIS)
+ *   금융: KOSPI · 원/달러의 주간 변동
+ * 주는 나우캐스트의 주 기준일(금요일)까지 7일. "전년 같은 주"는 364일 전(같은 요일) 주다.
+ * 여건과 카드 지표를 나란히 보여 줄 뿐, 영향의 크기를 계산하지는 않는다.
+ */
+type WeekContext = {
+  p: string;
+  temp: number | null;
+  tempYearAgo: number | null;
+  tempPrevWeek: number | null;
+  wetDays: number | null;
+  precip: number | null;
+  wetDaysYearAgo: number | null;
+  snowDays: number | null;
+  pm10: number | null;
+  pm10YearAgo: number | null;
+  badAirDays: number | null;
+  holidays: number | null;
+  holidaysYearAgo: number | null;
+  kospi: number | null;
+  usdkrw: number | null;
+};
+
+const CITIES = [
+  [37.57, 126.98],
+  [35.18, 129.08],
+  [35.87, 128.6],
+  [35.16, 126.85],
+  [36.35, 127.38],
+];
+const dayShift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const weekDays = (base: string) => Array.from({ length: 7 }, (_, i) => dayShift(base, i - 6));
+const avgOf = (values: Array<number | null | undefined>): number | null => {
+  const numbers = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  return numbers.length ? numbers.reduce((a, b) => a + b, 0) / numbers.length : null;
+};
+
+async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function loadWeekContexts(cardTotal: Point[]): Promise<{ weeks: WeekContext[]; notes: string[] }> {
+  const bases = cardTotal.slice(-14).map((point) => point.date);
+  const notes: string[] = [];
+  if (!bases.length) return { weeks: [], notes };
+  const start = dayShift(bases[0], -364 - 7);
+  const end = bases.at(-1)!;
+
+  // 날씨 — 5대 도시 평균
+  type Daily = { time: string[]; temperature_2m_mean: Array<number | null>; precipitation_sum: Array<number | null>; snowfall_sum: Array<number | null> };
+  const weather = new Map<string, { t: number | null; pr: number | null; sn: number | null }>();
+  try {
+    const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${CITIES.map((c) => c[0]).join(",")}&longitude=${CITIES.map((c) => c[1]).join(",")}&start_date=${start}&end_date=${end}&daily=temperature_2m_mean,precipitation_sum,snowfall_sum&timezone=Asia%2FSeoul`;
+    const json = await fetchJsonWithTimeout<{ daily: Daily } | Array<{ daily: Daily }>>(url);
+    const list = Array.isArray(json) ? json : [json];
+    const times = list[0]?.daily.time ?? [];
+    times.forEach((date, i) => {
+      weather.set(date, {
+        t: avgOf(list.map((city) => city.daily.temperature_2m_mean[i])),
+        pr: avgOf(list.map((city) => city.daily.precipitation_sum[i])),
+        sn: avgOf(list.map((city) => city.daily.snowfall_sum[i])),
+      });
+    });
+  } catch (error) {
+    notes.push(`날씨 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+
+  // 미세먼지 — 서울, 시간별 값을 일 평균으로
+  const air = new Map<string, { pm10: number | null; pm25: number | null }>();
+  try {
+    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=37.57&longitude=126.98&start_date=${start}&end_date=${end}&hourly=pm10,pm2_5&timezone=Asia%2FSeoul`;
+    const json = await fetchJsonWithTimeout<{ hourly: { time: string[]; pm10: Array<number | null>; pm2_5: Array<number | null> } }>(url);
+    const groups = new Map<string, { pm10: number[]; pm25: number[] }>();
+    json.hourly.time.forEach((time, i) => {
+      const date = time.slice(0, 10);
+      const group = groups.get(date) ?? { pm10: [], pm25: [] };
+      const a = json.hourly.pm10[i];
+      const b = json.hourly.pm2_5[i];
+      if (typeof a === "number") group.pm10.push(a);
+      if (typeof b === "number") group.pm25.push(b);
+      groups.set(date, group);
+    });
+    for (const [date, group] of groups) air.set(date, { pm10: avgOf(group.pm10), pm25: avgOf(group.pm25) });
+  } catch (error) {
+    notes.push(`미세먼지 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+
+  // 달력·금융 — KOSPI 일별(쉰 평일 = 공휴일)과 원/달러
+  const stamp = (date: string) => date.replaceAll("-", "");
+  let kospi: Point[] = [];
+  let usdkrw: Point[] = [];
+  try {
+    [kospi, usdkrw] = await Promise.all([
+      fetchEcosSeries({ statCode: "802Y001", cycle: "D", itemCode1: "0001000", start: stamp(dayShift(start, -10)), end: stamp(end) }),
+      fetchEcosSeries({ statCode: "731Y001", cycle: "D", itemCode1: "0000001", start: stamp(dayShift(start, -10)), end: stamp(end) }),
+    ]);
+  } catch (error) {
+    notes.push(`KOSPI·환율 일별 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+  const tradingDays = new Set(kospi.map((point) => point.date));
+  const lastTrading = kospi.at(-1)?.date ?? "";
+  const closeOnOrBefore = (points: Point[], date: string) => points.filter((point) => point.date <= date).at(-1)?.value ?? null;
+  const weeklyChange = (points: Point[], base: string) => {
+    const now = closeOnOrBefore(points, base);
+    const before = closeOnOrBefore(points, dayShift(base, -7));
+    return now !== null && before ? Number(((now / before - 1) * 100).toFixed(1)) : null;
+  };
+  const holidaysIn = (base: string): number | null => {
+    if (!tradingDays.size || base > lastTrading) return null;
+    return weekDays(base).filter((date) => {
+      const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+      return dow >= 1 && dow <= 5 && !tradingDays.has(date);
+    }).length;
+  };
+  const statsOf = (base: string) => {
+    const days = weekDays(base);
+    const wx = days.map((date) => weather.get(date));
+    const aq = days.map((date) => air.get(date));
+    const has = wx.some((day) => day && day.t !== null);
+    return {
+      temp: has ? avgOf(wx.map((day) => day?.t)) : null,
+      precip: has ? wx.reduce((sum, day) => sum + (day?.pr ?? 0), 0) : null,
+      wetDays: has ? wx.filter((day) => (day?.pr ?? 0) >= 1).length : null,
+      snowDays: has ? wx.filter((day) => (day?.sn ?? 0) >= 0.1).length : null,
+      pm10: avgOf(aq.map((day) => day?.pm10)),
+      badAirDays: aq.some((day) => day) ? aq.filter((day) => (day?.pm10 ?? 0) >= 81 || (day?.pm25 ?? 0) >= 36).length : null,
+    };
+  };
+  const round1 = (value: number | null) => (value === null ? null : Number(value.toFixed(1)));
+
+  const weeks: WeekContext[] = bases.map((base) => {
+    const now = statsOf(base);
+    const yearAgo = statsOf(dayShift(base, -364));
+    const prevWeek = statsOf(dayShift(base, -7));
+    return {
+      p: base,
+      temp: round1(now.temp),
+      tempYearAgo: round1(yearAgo.temp),
+      tempPrevWeek: round1(prevWeek.temp),
+      wetDays: now.wetDays,
+      precip: round1(now.precip),
+      wetDaysYearAgo: yearAgo.wetDays,
+      snowDays: now.snowDays,
+      pm10: now.pm10 === null ? null : Math.round(now.pm10),
+      pm10YearAgo: yearAgo.pm10 === null ? null : Math.round(yearAgo.pm10),
+      badAirDays: now.badAirDays,
+      holidays: holidaysIn(base),
+      holidaysYearAgo: holidaysIn(dayShift(base, -364)),
+      kospi: weeklyChange(kospi, base),
+      usdkrw: weeklyChange(usdkrw, base),
+    };
+  });
+  return { weeks, notes };
+}
+
+/*
+ * 농축수산물 소매가(주별) — aT 농산물유통정보(KAMIS)의 "일별 부류별 도·소매가격정보"(dailyPriceByCategoryList, 소매 · 전국 평균).
+ * 주 기준일(금요일) 하루의 값과 그 응답에 함께 오는 "1년전" 값으로 품목별 전년비를 만들고, 부류별·전체는 품목들의 중앙값으로 본다
+ * (계절 품목이 한두 개 크게 튀어도 흔들리지 않게). 지난 주의 값은 바뀌지 않으므로 기준일별로 기억해 두고 새 주만 받는다.
+ * 인증: KAMIS_CERT_KEY · KAMIS_CERT_ID 환경변수. 없으면 KAMIS 가 문서에 내놓은 공개 시험용 값(test)을 쓴다 — 호출 제한이 있을 수 있다.
+ */
+const PRICE_CATEGORIES: Array<{ code: string; label: string }> = [
+  { code: "100", label: "식량작물" },
+  { code: "200", label: "채소" },
+  { code: "400", label: "과일" },
+  { code: "500", label: "축산물" },
+  { code: "600", label: "수산물" },
+];
+/** 문장에 이름으로 올릴 대표 품목 — "품목명|품종에 들어 있는 말"(품종은 비워도 된다). 상품·1+등급처럼 대표 등급 한 줄만 쓴다 */
+const PRICE_STAPLES: Array<{ label: string; item: string; kind?: string }> = [
+  { label: "쌀", item: "쌀" },
+  { label: "배추", item: "배추" },
+  { label: "무", item: "무" },
+  { label: "양파", item: "양파" },
+  { label: "대파", item: "파", kind: "대파" },
+  { label: "사과", item: "사과" },
+  { label: "배", item: "배" },
+  { label: "감귤", item: "감귤" },
+  { label: "한우 등심", item: "소", kind: "등심" },
+  { label: "돼지 삼겹살", item: "돼지", kind: "삼겹살" },
+  { label: "닭고기", item: "닭" },
+  { label: "계란", item: "계란" },
+  { label: "고등어", item: "고등어" },
+  { label: "오징어", item: "오징어" },
+];
+type PriceRow = { category: string; item: string; kind: string; rank: string; now: number; yearAgo: number };
+type PriceWeek = { p: string; all: number | null; byCategory: Record<string, number | null>; staples: Array<{ label: string; yoy: number }>; count: number };
+const priceMemo: Map<string, PriceWeek> = ((globalThis as Record<string, unknown>).__kamisWeeks ??= new Map()) as Map<string, PriceWeek>;
+
+const medianOf = (values: number[]): number | null => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+async function fetchPriceWeek(base: string): Promise<PriceWeek> {
+  const key = process.env.KAMIS_CERT_KEY?.trim() || "test";
+  const id = process.env.KAMIS_CERT_ID?.trim() || "test";
+  const rows: PriceRow[] = [];
+  for (const category of PRICE_CATEGORIES) {
+    const url = `https://www.kamis.or.kr/service/price/xml.do?action=dailyPriceByCategoryList&p_product_cls_code=01&p_country_code=&p_regday=${base}&p_convert_kg_yn=N&p_item_category_code=${category.code}&p_cert_key=${encodeURIComponent(key)}&p_cert_id=${encodeURIComponent(id)}&p_returntype=json`;
+    type Item = { item_name?: unknown; kind_name?: unknown; rank?: unknown; dpr1?: unknown; dpr2?: unknown; dpr6?: unknown };
+    const json = await fetchJsonWithTimeout<{ data?: { item?: Item[] } | unknown }>(url);
+    const items = (json.data as { item?: Item[] } | undefined)?.item;
+    if (!Array.isArray(items)) continue;
+    const num = (raw: unknown) => {
+      const value = Number(String(raw ?? "").replace(/,/g, ""));
+      return Number.isFinite(value) && value > 0 ? value : null;
+    };
+    for (const item of items) {
+      // 기준일 값이 없으면(휴일) 하루 전 값
+      const now = num(item.dpr1) ?? num(item.dpr2);
+      const yearAgo = num(item.dpr6);
+      if (now === null || yearAgo === null) continue;
+      rows.push({ category: category.label, item: String(item.item_name ?? ""), kind: String(item.kind_name ?? ""), rank: String(item.rank ?? ""), now, yearAgo });
+    }
+    await sleep(120);
+  }
+  const yoy = (row: PriceRow) => (row.now / row.yearAgo - 1) * 100;
+  const round = (value: number | null) => (value === null ? null : Number(value.toFixed(1)));
+  const byCategory: Record<string, number | null> = {};
+  for (const category of PRICE_CATEGORIES) byCategory[category.label] = round(medianOf(rows.filter((row) => row.category === category.label).map(yoy)));
+  const staples: PriceWeek["staples"] = [];
+  for (const staple of PRICE_STAPLES) {
+    const match = rows.filter((row) => row.item === staple.item && (!staple.kind || row.kind.includes(staple.kind)));
+    // 대표 등급 — 상품 · 1+등급 · 그 밖엔 첫 줄
+    const picked = match.find((row) => row.rank === "상품" || row.rank === "1+등급") ?? match[0];
+    if (picked) staples.push({ label: staple.label, yoy: Number(yoy(picked).toFixed(1)) });
+  }
+  return { p: base, all: round(medianOf(rows.map(yoy))), byCategory, staples, count: rows.length };
+}
+
+async function loadPriceWeeks(bases: string[]): Promise<{ weeks: PriceWeek[]; note: string | null }> {
+  const weeks: PriceWeek[] = [];
+  let note: string | null = null;
+  // 최근 주부터 — 막히면 받은 데까지만
+  for (const base of [...bases].reverse()) {
+    const cached = priceMemo.get(base);
+    if (cached) {
+      weeks.push(cached);
+      continue;
+    }
+    if (note) continue;
+    try {
+      const week = await fetchPriceWeek(base);
+      if (week.count) priceMemo.set(base, week);
+      weeks.push(week);
+    } catch (error) {
+      note = `농축수산물 소매가(KAMIS)를 일부 받지 못했다(${error instanceof Error ? error.message : "오류"}).`;
+    }
+  }
+  return { weeks: weeks.sort((a, b) => a.p.localeCompare(b.p)), note };
+}
+
+/** 농축수산물 소매가 블록 */
+function priceBlockOf(prices: PriceWeek[], ctx: Ctx, periods13: string[]): { block: BriefBlock; summary: string } | null {
+  const latest = prices.filter((week) => week.all !== null).at(-1);
+  if (!latest || latest.all === null) return null;
+  const words = ctx.words;
+  const previous = prices.filter((week) => week.all !== null && week.p < latest.p).at(-1);
+  const insights: BriefInsight[] = [];
+  let flow = `농축수산물 소매가는 ${words.periodText(latest.p)} 전년 같은 때보다 ${fmt(latest.all)}(품목 ${latest.count}개의 중앙값)`;
+  if (previous && previous.all !== null) {
+    const gap = latest.all - previous.all;
+    flow += `, 전주(${fmt(previous.all)})보다 ${Math.abs(gap) < 0.3 ? "비슷" : `${fmtGap(gap)} ${gap > 0 ? "높아짐" : "낮아짐"}`}`;
+  }
+  insights.push({ tag: "장바구니 물가", text: flow, tone: toneOf(latest.all) });
+  const categories = PRICE_CATEGORIES.map((category) => ({ label: category.label, v: latest.byCategory[category.label] })).filter(
+    (item): item is { label: string; v: number } => typeof item.v === "number"
+  );
+  if (categories.length) {
+    insights.push({ tag: "부류별", text: categories.map((item) => `${item.label} ${fmt(item.v)}`).join(", "), tone: "flat" });
+  }
+  const ranked = [...latest.staples].sort((a, b) => b.yoy - a.yoy);
+  const risers = ranked.filter((item) => item.yoy > 0).slice(0, 3);
+  const fallers = ranked.filter((item) => item.yoy < 0).slice(-3).reverse();
+  if (risers.length) insights.push({ tag: "오른 품목", text: risers.map((item) => `${item.label} ${fmt(item.yoy)}`).join(", "), tone: "up" });
+  if (fallers.length) insights.push({ tag: "내린 품목", text: fallers.map((item) => `${item.label} ${fmt(item.yoy)}`).join(", "), tone: "down" });
+  insights.push({ tag: "읽는 법", text: "막대는 농축수산물 소매가의 전년비(품목 중앙값), 선은 카드 식료품·음료 이용금액의 전년동기비 — 값이 올라 금액이 느는지, 물량이 주는지 가늠하는 참고", tone: "flat" });
+
+  const byP = new Map(prices.map((week) => [week.p, week.all]));
+  const cardByP = new Map(ctx.get("wk.card.01").map((x) => [x.p, x.v]));
+  const metricOf = (label: string, value: number | null | undefined): BriefMetric | null =>
+    typeof value === "number" ? { label, value: fmt(value), tone: toneOf(value) } : null;
+  const metrics = [
+    metricOf(`농축수산물 전체 · ${words.periodText(latest.p)}`, latest.all),
+    metricOf("채소", latest.byCategory["채소"]),
+    metricOf("축산물", latest.byCategory["축산물"]),
+    metricOf("수산물", latest.byCategory["수산물"]),
+  ].filter((metric): metric is BriefMetric => metric !== null);
+  return {
+    summary: `농축수산물 소매가 전년比 ${fmt(latest.all)}`,
+    block: {
+      title: "장바구니 물가 — 농축수산물 소매가",
+      source: "aT 농산물유통정보(KAMIS) 일별 부류별 소매가격 — 주 기준일(금요일)의 전국 평균, 1년 전 같은 날 대비",
+      metrics,
+      insights,
+      chart: {
+        unit: "전년비, %",
+        periods: periods13.map(words.chartLabel),
+        bar: { label: "농축수산물 소매가(품목 중앙값)", values: periods13.map((p) => byP.get(p) ?? null) },
+        lines: [{ label: "카드 · 식료품·음료", values: periods13.map((p) => cardByP.get(p) ?? null) }],
+        events: eventsFor(periods13, "weekly"),
+      },
+    },
+  };
+}
+
+const fmtTemp = (value: number) => `${value.toFixed(1)}℃`;
+const fmtDeg = (value: number) => `${Math.abs(value).toFixed(1)}℃`;
+
+/** 주간 소비 여건 구간 — 날씨 · 달력·금융 두 블록 */
+function contextSectionOf(weeks: WeekContext[], ctx: Ctx, prices: PriceWeek[] = []): { section: BriefSection; bullet: BriefInsight } | null {
+  const latest = weeks.at(-1);
+  if (!latest) return null;
+  const words = ctx.words;
+  const shown = weeks.slice(-13);
+  const periods = shown.map((week) => words.chartLabel(week.p));
+  const weekEvents = eventsFor(shown.map((week) => week.p), "weekly");
+  const cardByP = new Map(ctx.get("wk.card.total").map((x) => [x.p, x.v]));
+  const cardLine = { label: "카드 이용금액(전년동기비, %)", values: shown.map((week) => cardByP.get(week.p) ?? null) };
+  const blocks: BriefBlock[] = [];
+  const summary: string[] = [];
+
+  // 날씨
+  if (latest.temp !== null) {
+    const insights: BriefInsight[] = [];
+    const metrics: BriefMetric[] = [{ label: "주 평균기온", value: fmtTemp(latest.temp), sub: latest.tempYearAgo !== null ? `전년 같은 주 ${fmtTemp(latest.tempYearAgo)}` : undefined, tone: "flat" }];
+    let text = `주 평균기온은 ${fmtTemp(latest.temp)}`;
+    if (latest.tempYearAgo !== null) {
+      const gap = latest.temp - latest.tempYearAgo;
+      text += `로 전년 같은 주(${fmtTemp(latest.tempYearAgo)})보다 ${Math.abs(gap) < 0.5 ? "비슷" : `${fmtDeg(gap)} ${gap > 0 ? "높음" : "낮음"}`}`;
+      summary.push(`주 평균기온 ${fmtTemp(latest.temp)}(전년 같은 주比 ${gap >= 0 ? "+" : "−"}${fmtDeg(gap)})`);
+    } else summary.push(`주 평균기온 ${fmtTemp(latest.temp)}`);
+    if (latest.tempPrevWeek !== null) {
+      const gap = latest.temp - latest.tempPrevWeek;
+      text += `, 전주(${fmtTemp(latest.tempPrevWeek)})보다는 ${Math.abs(gap) < 0.5 ? "비슷" : `${fmtDeg(gap)} ${gap > 0 ? "올라감" : "내려감"}`}`;
+    }
+    insights.push({ tag: "기온", text, tone: "flat" });
+    if (latest.wetDays !== null) {
+      metrics.push({ label: "비·눈 온 날", value: `${latest.wetDays}일`, sub: latest.precip !== null ? `강수량 ${latest.precip.toFixed(0)}mm` : undefined, tone: "flat" });
+      let rain = `비·눈이 온 날(일 강수 1mm 이상)은 ${latest.wetDays}일${latest.precip !== null ? `, 주 강수량 ${latest.precip.toFixed(0)}mm` : ""}`;
+      if (latest.wetDaysYearAgo !== null) rain += ` — 전년 같은 주는 ${latest.wetDaysYearAgo}일`;
+      if (latest.snowDays) rain += `, 눈 온 날 ${latest.snowDays}일`;
+      insights.push({ tag: "강수", text: rain, tone: "flat" });
+      summary.push(`비·눈 ${latest.wetDays}일`);
+    }
+    if (latest.pm10 !== null) {
+      metrics.push({
+        label: "미세먼지(서울 PM10)",
+        value: `${latest.pm10}㎍/㎥`,
+        sub: latest.badAirDays !== null ? `나쁨 ${latest.badAirDays}일` : undefined,
+        tone: "flat",
+      });
+      insights.push({
+        tag: "미세먼지",
+        text: `서울 PM10 주 평균 ${latest.pm10}㎍/㎥${latest.pm10YearAgo !== null ? `(전년 같은 주 ${latest.pm10YearAgo})` : ""}${
+          latest.badAirDays !== null ? `, 일 평균이 '나쁨' 기준(PM10 81·PM2.5 36 이상)을 넘은 날 ${latest.badAirDays}일` : ""
+        }`,
+        tone: "flat",
+      });
+    }
+    insights.push({ tag: "읽는 법", text: "막대는 전년 같은 주 대비 기온 차, 선은 카드 이용금액 전년동기비 — 나란히 보여 줄 뿐 영향의 크기를 계산한 것은 아님", tone: "flat" });
+    blocks.push({
+      title: "날씨 — 5대 도시 평균",
+      source: "Open-Meteo 재분석(서울·부산·대구·광주·대전 평균) · 미세먼지는 Open-Meteo 대기질 모형값(서울)",
+      metrics,
+      insights,
+      chart: {
+        unit: "막대 ℃ · 선 %",
+        periods,
+        bar: { label: "기온 차(전년 같은 주 대비, ℃)", values: shown.map((week) => (week.temp !== null && week.tempYearAgo !== null ? Number((week.temp - week.tempYearAgo).toFixed(1)) : null)) },
+        lines: [cardLine],
+        events: weekEvents,
+      },
+    });
+  }
+
+  // 장바구니 물가 — 농축수산물 소매가(주별)
+  {
+    const built = priceBlockOf(prices, ctx, shown.map((week) => week.p));
+    if (built) {
+      blocks.push(built.block);
+      summary.push(built.summary);
+    }
+  }
+
+  // 금융 여건 — KOSPI · 원/달러의 주간 변동을 카드 지표와 나란히 (달력(공휴일)은 뺐다 — 사용자 지시, 2026-11-30)
+  {
+    const insights: BriefInsight[] = [];
+    const metrics: BriefMetric[] = [];
+    if (latest.kospi !== null) metrics.push({ label: "KOSPI 주간", value: fmt(latest.kospi), tone: toneOf(latest.kospi) });
+    if (latest.usdkrw !== null) metrics.push({ label: "원/달러 주간", value: fmt(latest.usdkrw), tone: toneOf(latest.usdkrw) });
+    const streakText = (values: Array<number | null>, up: string, down: string) => {
+      const numbers = values.filter((v): v is number => v !== null);
+      const last = numbers.at(-1);
+      if (last === undefined || last === 0) return "";
+      let n = 0;
+      for (let i = numbers.length - 1; i >= 0 && Math.sign(numbers[i]) === Math.sign(last); i -= 1) n += 1;
+      return n >= 2 ? `, ${n}주 연속 ${last > 0 ? up : down}` : "";
+    };
+    if (latest.kospi !== null) {
+      insights.push({
+        tag: "KOSPI",
+        text: `KOSPI는 주간 ${fmt(latest.kospi)}${streakText(shown.map((week) => week.kospi), "상승", "하락")}`,
+        tone: toneOf(latest.kospi),
+      });
+      summary.push(`KOSPI 주간 ${fmt(latest.kospi)}`);
+    }
+    if (latest.usdkrw !== null) {
+      insights.push({
+        tag: "환율",
+        text: `원/달러 환율은 주간 ${fmt(latest.usdkrw)}(${latest.usdkrw > 0 ? "원화 약세" : latest.usdkrw < 0 ? "원화 강세" : "보합"})${streakText(shown.map((week) => week.usdkrw), "상승", "하락")}`,
+        tone: toneOf(latest.usdkrw),
+      });
+      summary.push(`원/달러 주간 ${fmt(latest.usdkrw)}`);
+    }
+    if (metrics.length) {
+      insights.push({ tag: "읽는 법", text: "막대는 그 주의 KOSPI·원/달러 변동률(전주 말 대비), 선은 카드 이용금액 전년동기비 — 나란히 보여 줄 뿐 영향의 크기를 계산한 것은 아님", tone: "flat" });
+      const financeChart = (label: string, values: Array<number | null>): BriefChart => ({ unit: "막대 주간 % · 선 전년동기비 %", periods, bar: { label, values }, lines: [cardLine], events: weekEvents });
+      const charts = [
+        ...(latest.kospi !== null ? [financeChart("KOSPI 주간 변동률", shown.map((week) => week.kospi))] : []),
+        ...(latest.usdkrw !== null ? [financeChart("원/달러 주간 변동률", shown.map((week) => week.usdkrw))] : []),
+      ];
+      blocks.push({
+        title: "금융 여건 — KOSPI · 원/달러",
+        source: "KOSPI 는 ECOS 802Y001 일별 종가, 원/달러는 ECOS 731Y001 매매기준율 — 주 기준일(금요일)까지의 변동",
+        metrics,
+        insights,
+        chart: charts[0],
+        charts,
+      });
+    }
+  }
+  if (!blocks.length) return null;
+  const text = summary.join(", ");
+  return {
+    section: { id: "context", title: "소비 여건 — 날씨 · 물가 · 금융", summary: text, tone: "flat", blocks },
+    bullet: { tag: "소비 여건", text, tone: "flat" },
+  };
+}
+
+/*
+ * 월간·분기 소비 여건 — 주간 브리핑의 여건 구간과 같은 뜻(사용자 지시, 2026-11-30). 수준 지표 묶음(levels)에 "ctx.*" 로 넣어 둔다
+ * (지난 기간 화면을 만들 때 그 기간까지로 잘리도록).
+ *   날씨: 5대 도시 평균 — 평균기온(ctx.temp) · 전년 같은 때와의 차(ctx.tempDiff) · 비·눈 온 날(ctx.wet) · 그 전년 차(ctx.wetDiff)
+ *   물가: 소비자물가 전년동기비 — 총지수(ctx.cpi) · 농축수산물(ctx.cpiAgri) · 외식(ctx.cpiDining)  [ECOS 901Y010]
+ *   금융: KOSPI 기간 말 종가의 전기 대비 변동률(ctx.kospi) · 원/달러 기간 평균의 전기 대비 변동률(ctx.usdkrw)
+ */
+async function loadPeriodContext(): Promise<{ monthly: Record<string, Level>; quarterly: Record<string, Level>; notes: string[] }> {
+  const monthly: Record<string, Level> = {};
+  const quarterly: Record<string, Level> = {};
+  const notes: string[] = [];
+  const now = new Date(Date.now() + 9 * 3_600_000);
+  const thisMonth = now.toISOString().slice(0, 7);
+  const startYear = now.getUTCFullYear() - 3;
+  const round1 = (value: number) => Number(value.toFixed(1));
+  const prevYearOf = (p: string) => `${Number(p.slice(0, 4)) - 1}${p.slice(4)}`;
+  const diffOf = (levels: Level): Level => {
+    const byP = new Map(levels.map((x) => [x.p, x.v]));
+    return levels.filter((x) => byP.has(prevYearOf(x.p))).map((x) => ({ p: x.p, v: round1(x.v - byP.get(prevYearOf(x.p))!) }));
+  };
+  const group = <T,>(items: Array<{ p: string; v: T }>): Map<string, T[]> => {
+    const out = new Map<string, T[]>();
+    for (const item of items) out.set(item.p, [...(out.get(item.p) ?? []), item.v]);
+    return out;
+  };
+
+  // 날씨 — 다 찬 달만
+  try {
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
+    const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${CITIES.map((c) => c[0]).join(",")}&longitude=${CITIES.map((c) => c[1]).join(",")}&start_date=${startYear}-01-01&end_date=${end}&daily=temperature_2m_mean,precipitation_sum&timezone=Asia%2FSeoul`;
+    type Daily = { time: string[]; temperature_2m_mean: Array<number | null>; precipitation_sum: Array<number | null> };
+    const json = await fetchJsonWithTimeout<{ daily: Daily } | Array<{ daily: Daily }>>(url);
+    const list = Array.isArray(json) ? json : [json];
+    const days = (list[0]?.daily.time ?? []).map((date, i) => ({
+      date,
+      t: avgOf(list.map((city) => city.daily.temperature_2m_mean[i])),
+      pr: avgOf(list.map((city) => city.daily.precipitation_sum[i])),
+    }));
+    const build = (keyOf: (date: string) => string): { temp: Level; wet: Level } => {
+      const temps = group(days.filter((d) => d.t !== null).map((d) => ({ p: keyOf(d.date), v: d.t as number })));
+      const wets = group(days.map((d) => ({ p: keyOf(d.date), v: (d.pr ?? 0) >= 1 ? 1 : 0 })));
+      return {
+        temp: [...temps].map(([p, values]) => ({ p, v: round1(mean(values)) })).sort((a, b) => a.p.localeCompare(b.p)),
+        wet: [...wets].map(([p, values]) => ({ p, v: values.reduce((a: number, b: number) => a + b, 0) })).sort((a, b) => a.p.localeCompare(b.p)),
+      };
+    };
+    const m = build((date) => date.slice(0, 7));
+    const q = build((date) => quarterOf(date.slice(0, 7)));
+    // 분기는 석 달이 다 든 분기만
+    const fullQuarters = new Set([...group(m.temp.map((x) => ({ p: quarterOf(x.p), v: 1 })))].filter(([, v]) => v.length === 3).map(([p]) => p));
+    monthly["ctx.temp"] = m.temp;
+    monthly["ctx.tempDiff"] = diffOf(m.temp);
+    monthly["ctx.wet"] = m.wet;
+    monthly["ctx.wetDiff"] = diffOf(m.wet);
+    quarterly["ctx.temp"] = q.temp.filter((x) => fullQuarters.has(x.p));
+    quarterly["ctx.tempDiff"] = diffOf(quarterly["ctx.temp"]);
+    quarterly["ctx.wet"] = q.wet.filter((x) => fullQuarters.has(x.p));
+    quarterly["ctx.wetDiff"] = diffOf(quarterly["ctx.wet"]);
+  } catch (error) {
+    notes.push(`날씨 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+
+  // 물가 — 소비자물가지수(특수분류): 총지수 · 농축수산물 · 외식
+  const endMonth = thisMonth.replace("-", "");
+  try {
+    const items: Array<[string, string]> = [
+      ["ctx.cpi", "00"],
+      ["ctx.cpiAgri", "211"],
+      ["ctx.cpiDining", "2231"],
+    ];
+    await Promise.all(
+      items.map(async ([key, code]) => {
+        const points = await fetchEcosSeries({ statCode: "901Y010", cycle: "M", itemCode1: code, start: `${startYear}01`, end: endMonth });
+        const levels = monthlyLevels(points);
+        monthly[key] = yoyOf(levels);
+        quarterly[key] = yoyOf(quarterlyLevels(levels));
+      })
+    );
+  } catch (error) {
+    notes.push(`소비자물가 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+
+  // 금융 — KOSPI(기간 말 종가) · 원/달러(기간 평균)의 전기 대비 변동률. 이번 달(덜 찬 달)은 뺀다
+  try {
+    const stamp = `${startYear}0101`;
+    const today = now.toISOString().slice(0, 10).replaceAll("-", "");
+    const [kospi, usdkrw] = await Promise.all([
+      fetchEcosSeries({ statCode: "802Y001", cycle: "D", itemCode1: "0001000", start: stamp, end: today }),
+      fetchEcosSeries({ statCode: "731Y001", cycle: "D", itemCode1: "0000001", start: stamp, end: today }),
+    ]);
+    const change = (levels: Level): Level => levels.slice(1).map((x, i) => ({ p: x.p, v: round1((x.v / levels[i].v - 1) * 100) }));
+    const lastOf = (points: Point[], keyOf: (date: string) => string): Level =>
+      [...group(points.map((point) => ({ p: keyOf(point.date), v: point.value })))].map(([p, values]) => ({ p, v: values.at(-1) as number })).sort((a, b) => a.p.localeCompare(b.p));
+    const avgLevel = (points: Point[], keyOf: (date: string) => string): Level =>
+      [...group(points.map((point) => ({ p: keyOf(point.date), v: point.value })))].map(([p, values]) => ({ p, v: mean(values) })).sort((a, b) => a.p.localeCompare(b.p));
+    const monthKey = (date: string) => date.slice(0, 7);
+    const quarterKey = (date: string) => quarterOf(date.slice(0, 7));
+    const doneMonth = (levels: Level) => levels.filter((x) => x.p < thisMonth);
+    const doneQuarter = (levels: Level) => levels.filter((x) => x.p < quarterOf(thisMonth));
+    monthly["ctx.kospi"] = change(doneMonth(lastOf(kospi, monthKey)));
+    monthly["ctx.usdkrw"] = change(doneMonth(avgLevel(usdkrw, monthKey)));
+    quarterly["ctx.kospi"] = change(doneQuarter(lastOf(kospi, quarterKey)));
+    quarterly["ctx.usdkrw"] = change(doneQuarter(avgLevel(usdkrw, quarterKey)));
+  } catch (error) {
+    notes.push(`KOSPI·환율 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`);
+  }
+  return { monthly, quarterly, notes };
+}
+
+/** 월간·분기 소비 여건 구간 — 기준 기간(공식 통계의 최근 기간)까지의 값으로 */
+function periodContextSectionOf(ctx: Ctx, anchor: string): { section: BriefSection; bullet: BriefInsight } | null {
+  const level = ctx.level;
+  if (!level) return null;
+  const { words } = ctx;
+  const upTo = (key: string) => level(key).filter((x) => x.p <= anchor);
+  const count = ctx.mode === "quarterly" ? 9 : 13;
+  const periodsOf = (key: string) => upTo(key).slice(-count).map((x) => x.p);
+  const valuesOn = (key: string, periods: string[]) => {
+    const byP = new Map(level(key).map((x) => [x.p, x.v]));
+    return periods.map((p) => byP.get(p) ?? null);
+  };
+  const retailLine = (periods: string[]) => {
+    const byP = new Map(ctx.get("retail.total").map((x) => [x.p, x.v]));
+    return { label: "소매판매(전년동기비, %)", values: periods.map((p) => byP.get(p) ?? null) };
+  };
+  const blocks: BriefBlock[] = [];
+  const summary: string[] = [];
+  const sameLastYear = ctx.mode === "monthly" ? "전년 같은 달" : "전년 같은 분기";
+
+  // 날씨
+  const temp = upTo("ctx.temp").at(-1);
+  if (temp) {
+    const period = words.periodText(temp.p);
+    const diff = upTo("ctx.tempDiff").find((x) => x.p === temp.p);
+    const prev = upTo("ctx.temp").at(-2);
+    const wet = upTo("ctx.wet").find((x) => x.p === temp.p);
+    const wetDiff = upTo("ctx.wetDiff").find((x) => x.p === temp.p);
+    const insights: BriefInsight[] = [];
+    const metrics: BriefMetric[] = [
+      { label: `평균기온 · ${period}`, value: fmtTemp(temp.v), sub: diff ? `${sameLastYear} ${fmtTemp(temp.v - diff.v)}` : undefined, tone: "flat" },
+    ];
+    let text = `${period} 평균기온은 ${fmtTemp(temp.v)}`;
+    if (diff) {
+      text += `로 ${sameLastYear}(${fmtTemp(temp.v - diff.v)})보다 ${Math.abs(diff.v) < 0.3 ? "비슷" : `${fmtDeg(diff.v)} ${diff.v > 0 ? "높음" : "낮음"}`}`;
+      summary.push(`평균기온 ${fmtTemp(temp.v)}(${sameLastYear}比 ${diff.v >= 0 ? "+" : "−"}${fmtDeg(diff.v)})`);
+    } else summary.push(`평균기온 ${fmtTemp(temp.v)}`);
+    if (prev) text += `, ${words.prev}(${fmtTemp(prev.v)})보다는 ${fmtDeg(temp.v - prev.v)} ${temp.v >= prev.v ? "올라감" : "내려감"}`;
+    insights.push({ tag: "기온", text, tone: "flat" });
+    if (wet) {
+      metrics.push({ label: "비·눈 온 날", value: `${wet.v}일`, sub: wetDiff ? `${sameLastYear} ${wet.v - wetDiff.v}일` : undefined, tone: "flat" });
+      insights.push({
+        tag: "강수",
+        text: `비·눈이 온 날(일 강수 1mm 이상)은 ${wet.v}일${wetDiff ? `로 ${sameLastYear}(${wet.v - wetDiff.v}일)보다 ${wetDiff.v === 0 ? "같음" : `${Math.abs(wetDiff.v)}일 ${wetDiff.v > 0 ? "많음" : "적음"}`}` : ""}`,
+        tone: "flat",
+      });
+    }
+    insights.push({ tag: "읽는 법", text: `막대는 ${sameLastYear} 대비 기온 차, 선은 소매판매 전년동기비 — 나란히 보여 줄 뿐 영향의 크기를 계산한 것은 아님`, tone: "flat" });
+    const periods = periodsOf("ctx.tempDiff");
+    blocks.push({
+      title: "날씨 — 5대 도시 평균",
+      source: "Open-Meteo 재분석(서울·부산·대구·광주·대전 평균)",
+      metrics,
+      insights,
+      chart: {
+        unit: "막대 ℃ · 선 %",
+        periods: periods.map(words.chartLabel),
+        bar: { label: `기온 차(${sameLastYear} 대비, ℃)`, values: valuesOn("ctx.tempDiff", periods) },
+        lines: [retailLine(periods)],
+        events: eventsFor(periods, ctx.mode),
+      },
+    });
+  }
+
+  // 물가
+  const cpi = upTo("ctx.cpi");
+  if (cpi.length >= 2) {
+    const at = cpi.at(-1)!;
+    const before = cpi.at(-2)!;
+    const period = words.periodText(at.p);
+    const agri = upTo("ctx.cpiAgri").find((x) => x.p === at.p);
+    const agriBefore = upTo("ctx.cpiAgri").find((x) => x.p === before.p);
+    const dining = upTo("ctx.cpiDining").find((x) => x.p === at.p);
+    const diningBefore = upTo("ctx.cpiDining").find((x) => x.p === before.p);
+    const insights: BriefInsight[] = [
+      { tag: "소비자물가", text: `${period} 소비자물가는 ${words.yoy} ${fmt(at.v)}로 ${words.prev}(${fmt(before.v)})보다 ${moveOf(at.v, before.v).text}`, tone: moveOf(at.v, before.v).tone },
+    ];
+    const metrics: BriefMetric[] = [{ label: `소비자물가 · ${period}`, value: fmt(at.v), sub: `${words.prev} ${fmt(before.v)}`, tone: toneOf(at.v) }];
+    if (agri) {
+      metrics.push({ label: "농축수산물", value: fmt(agri.v), sub: agriBefore ? `${words.prev} ${fmt(agriBefore.v)}` : undefined, tone: toneOf(agri.v) });
+      insights.push({
+        tag: "농축수산물",
+        text: `농축수산물 물가는 ${fmt(agri.v)}${agriBefore ? `로 ${words.prev}(${fmt(agriBefore.v)})보다 ${moveOf(agri.v, agriBefore.v).text}` : ""}`,
+        tone: agriBefore ? moveOf(agri.v, agriBefore.v).tone : "flat",
+      });
+    }
+    if (dining) {
+      metrics.push({ label: "외식", value: fmt(dining.v), sub: diningBefore ? `${words.prev} ${fmt(diningBefore.v)}` : undefined, tone: toneOf(dining.v) });
+      insights.push({
+        tag: "외식",
+        text: `외식 물가는 ${fmt(dining.v)}${diningBefore ? `로 ${words.prev}(${fmt(diningBefore.v)})보다 ${moveOf(dining.v, diningBefore.v).text}` : ""}`,
+        tone: diningBefore ? moveOf(dining.v, diningBefore.v).tone : "flat",
+      });
+    }
+    const retail = ctx.get("retail.total").find((x) => x.p === at.p);
+    if (retail) {
+      const gap = retail.v - at.v;
+      insights.push({
+        tag: "명목과 물가",
+        text: `소매판매(경상)는 ${fmt(retail.v)}, 소비자물가는 ${fmt(at.v)} — 명목 증가율이 물가 상승률보다 ${fmtGap(gap)} ${gap >= 0 ? "높음" : "낮아 물량으로는 줄었을 가능성"}`,
+        tone: "flat",
+      });
+    }
+    summary.push(`소비자물가 ${fmt(at.v)}`);
+    const periods = periodsOf("ctx.cpi");
+    blocks.push({
+      title: "물가 — 소비자물가",
+      source: "국가데이터처 소비자물가지수(특수분류) · ECOS 901Y010",
+      metrics,
+      insights,
+      chart: {
+        unit: `${words.yoy}, %`,
+        periods: periods.map(words.chartLabel),
+        bar: { label: "소비자물가", values: valuesOn("ctx.cpi", periods) },
+        lines: [{ label: "농축수산물", values: valuesOn("ctx.cpiAgri", periods) }, retailLine(periods)],
+        events: eventsFor(periods, ctx.mode),
+      },
+    });
+  }
+
+  // 금융
+  const kospi = upTo("ctx.kospi").at(-1);
+  const usdkrw = upTo("ctx.usdkrw").at(-1);
+  if (kospi || usdkrw) {
+    const metrics: BriefMetric[] = [];
+    const insights: BriefInsight[] = [];
+    const charts: BriefChart[] = [];
+    const unitLabel = ctx.mode === "monthly" ? "월간" : "분기";
+    if (kospi) {
+      metrics.push({ label: `KOSPI ${unitLabel} · ${words.periodText(kospi.p)}`, value: fmt(kospi.v), tone: toneOf(kospi.v) });
+      insights.push({ tag: "KOSPI", text: `KOSPI는 ${words.periodText(kospi.p)} 말 기준 ${words.prev} 말보다 ${fmt(kospi.v)}`, tone: toneOf(kospi.v) });
+      summary.push(`KOSPI ${fmt(kospi.v)}`);
+      const periods = periodsOf("ctx.kospi");
+      charts.push({
+        unit: `막대 ${unitLabel} % · 선 전년동기비 %`,
+        periods: periods.map(words.chartLabel),
+        bar: { label: `KOSPI ${unitLabel} 변동률`, values: valuesOn("ctx.kospi", periods) },
+        lines: [retailLine(periods)],
+        events: eventsFor(periods, ctx.mode),
+      });
+    }
+    if (usdkrw) {
+      metrics.push({ label: `원/달러 ${unitLabel} · ${words.periodText(usdkrw.p)}`, value: fmt(usdkrw.v), tone: toneOf(usdkrw.v) });
+      insights.push({
+        tag: "환율",
+        text: `원/달러 환율(기간 평균)은 ${words.prev}보다 ${fmt(usdkrw.v)}(${usdkrw.v > 0 ? "원화 약세" : usdkrw.v < 0 ? "원화 강세" : "보합"})`,
+        tone: toneOf(usdkrw.v),
+      });
+      summary.push(`원/달러 ${fmt(usdkrw.v)}`);
+      const periods = periodsOf("ctx.usdkrw");
+      charts.push({
+        unit: `막대 ${unitLabel} % · 선 전년동기비 %`,
+        periods: periods.map(words.chartLabel),
+        bar: { label: `원/달러 ${unitLabel} 변동률`, values: valuesOn("ctx.usdkrw", periods) },
+        lines: [retailLine(periods)],
+        events: eventsFor(periods, ctx.mode),
+      });
+    }
+    insights.push({ tag: "읽는 법", text: `막대는 KOSPI(기간 말)·원/달러(기간 평균)의 ${words.prev} 대비 변동률, 선은 소매판매 전년동기비 — 나란히 보여 줄 뿐 영향의 크기를 계산한 것은 아님`, tone: "flat" });
+    blocks.push({
+      title: "금융 여건 — KOSPI · 원/달러",
+      source: "KOSPI 는 ECOS 802Y001 일별 종가, 원/달러는 ECOS 731Y001 매매기준율",
+      metrics,
+      insights,
+      chart: charts[0],
+      ...(charts.length > 1 ? { charts } : {}),
+    });
+  }
+
+  if (!blocks.length) return null;
+  const text = summary.join(", ");
+  return {
+    section: { id: "context", title: "소비 여건 — 날씨 · 물가 · 금융", summary: text, tone: "flat", blocks },
+    bullet: { tag: "소비 여건", text, tone: "flat" },
+  };
+}
+
+function weeklyViewOf(
+  source: Record<string, Point[]>,
+  context: { weeks: WeekContext[]; notes: string[]; prices?: PriceWeek[] } | null = null,
+  cinema: { yoy: Record<string, Yoy>; levels: Record<string, Level> } | null = null
+): BriefView | null {
+  const series: Record<string, Yoy> = {};
+  for (const group of ["card", "merchant"] as const) {
+    for (const { code } of WEEKLY_INDUSTRIES) {
+      const built = weeklySeriesOf(source[`${group}:${code}`] ?? []);
+      series[`wk.${group}.${code}`] = built.raw;
+      series[`wk.${group}.${code}.ma4`] = built.ma4;
+    }
+  }
+  const words = WORDS.weekly;
+  if (cinema) Object.assign(series, cinema.yoy);
+  const ctx: Ctx = { mode: "weekly", words, get: (key) => series[key] ?? [], provisional: new Map(), level: (key) => cinema?.levels[key] ?? [] };
+  const builtSections = weeklySections()
+    .map((spec) => sectionOf(spec, ctx))
+    .filter((section): section is BriefSection => section !== null);
+  const card = ctx.get("wk.card.total");
+  const latest = card.at(-1);
+  if (!builtSections.length || !latest || card.length < 2) return null;
+  const period = words.periodText(latest.p);
+  const cardMa = ctx.get("wk.card.total.ma4").at(-1);
+  const merchant = ctx.get("wk.merchant.total");
+  const merchantAt = merchant.find((x) => x.p === latest.p) ?? merchant.at(-1);
+
+  // 업종 순위는 한 주 값이 크게 튀므로 4주 평균으로 매긴다
+  const ranked = WEEKLY_INDUSTRIES.filter((item) => item.code !== "total")
+    .map((item) => ({ label: item.short, ma: ctx.get(`wk.card.${item.code}.ma4`).at(-1), raw: ctx.get(`wk.card.${item.code}`).at(-1) }))
+    .filter((item): item is { label: string; ma: { p: string; v: number }; raw: { p: string; v: number } } => Boolean(item.ma && item.raw))
+    .sort((a, b) => b.ma.v - a.ma.v);
+  const strong = ranked.slice(0, 2);
+  const weak = ranked.slice(-2).reverse();
+
+  // 포털은 카드 이용금액을 7개 업종만 따로 공표한다(다른 코드는 빈 응답 — 2026-11-30 확인). 전체에는 그 밖의 지출도 들어 있어
+  // 전체는 늘었는데 공표 업종은 모두 줄어든 주가 있다. 그럴 땐 "강하다"고 쓰지 않고 감소폭의 크고 작음으로 말한다.
+  const allDown = ranked.length > 0 && ranked.every((item) => item.ma.v < 0);
+  const allUp = ranked.length > 0 && ranked.every((item) => item.ma.v > 0);
+  let headline = `${period} 카드 이용금액은 ${words.yoy} ${fmt(latest.v)}${cardMa ? `(4주 평균 ${fmt(cardMa.v)})` : ""}`;
+  if (strong.length && weak.length && strong[0].label !== weak[0].label) {
+    const list = (items: typeof strong) => items.map((x) => `${x.label} ${fmt(x.ma.v)}`).join("·");
+    headline += allDown
+      ? `, 업종별(공표 7개, 4주 평균)로는 모두 감소 — ${list(weak)}의 감소폭이 크고 ${list(strong)}가 작음`
+      : allUp
+        ? `, 업종별(4주 평균)로는 모두 증가 — ${list(strong)}의 증가폭이 크고 ${list(weak)}가 작음`
+        : `, 업종별(4주 평균)로는 ${list(strong)}가 강하고 ${list(weak)}가 약함`;
+  }
+  const bullets: BriefInsight[] = [];
+  {
+    const move = moveOf(latest.v, card.at(-2)!.v);
+    let text = `카드 이용금액은 ${words.prev}(${fmt(card.at(-2)!.v)}) 대비 ${move.text}`;
+    if (merchantAt) text += `, 가맹점 카드매출액은 ${words.periodText(merchantAt.p)} ${fmt(merchantAt.v)}`;
+    bullets.push({ tag: "전체", text, tone: move.tone });
+  }
+  const ma = ctx.get("wk.card.total.ma4");
+  if (ma.length >= 5) {
+    const diff = ma.at(-1)!.v - ma.at(-5)!.v;
+    bullets.push({
+      tag: "4주 흐름",
+      text: `4주 평균은 ${fmt(ma.at(-1)!.v)}로 4주 전(${fmt(ma.at(-5)!.v)})보다 ${Math.abs(diff) < 0.5 ? "비슷해 횡보" : `${fmtGap(diff)} ${diff > 0 ? "높아 개선 흐름" : "낮아 둔화 흐름"}`}`,
+      tone: Math.abs(diff) < 0.5 ? "flat" : diff > 0 ? "up" : "down",
+    });
+  }
+  if (allDown && cardMa && cardMa.v >= 0) {
+    bullets.push({
+      tag: "전체와 업종",
+      text: `전체 4주 평균은 ${fmt(cardMa.v)}인데 공표되는 7개 업종은 모두 감소 — 전체에는 업종별로 공표되지 않는 지출(7개 업종 밖)이 들어 있어 방향이 다를 수 있음`,
+      tone: "flat",
+    });
+  }
+  if (strong.length) bullets.push({ tag: allDown ? "감소폭 작은 업종" : "강세 업종", text: strong.map((x) => `${x.label} 4주 평균 ${fmt(x.ma.v)}(최근 주 ${fmt(x.raw.v)})`).join(", "), tone: toneOf(strong[0].ma.v) });
+  if (weak.length) bullets.push({ tag: allDown ? "감소폭 큰 업종" : allUp ? "증가폭 작은 업종" : "약세 업종", text: weak.map((x) => `${x.label} 4주 평균 ${fmt(x.ma.v)}(최근 주 ${fmt(x.raw.v)})`).join(", "), tone: toneOf(weak[0].ma.v) });
+
+  const contextBuilt = context ? contextSectionOf(context.weeks, ctx, context.prices ?? []) : null;
+  if (contextBuilt) {
+    bullets.push(contextBuilt.bullet);
+    // 전체 구간 바로 뒤에
+    builtSections.splice(1, 0, contextBuilt.section);
+  }
+
+  const kpis = [
+    kpiOf("wk.card.total", ctx, "국가데이터처 나우캐스트(신한카드)", "신용카드 이용금액의 52주 전 같은 주 대비 증감률"),
+    kpiOf("wk.card.total.ma4", ctx, "국가데이터처 나우캐스트(신한카드)", "위 증감률의 4주 이동평균"),
+    kpiOf("wk.merchant.total", ctx, "국가데이터처 나우캐스트(신한카드·한국정보통신)", "가맹점 카드매출액의 52주 전 같은 주 대비 증감률"),
+  ].filter((kpi): kpi is BriefKpi => kpi !== null);
+  // 두 지표의 차이 — 각 차트 아래 각주로 (사용자 지시, 2026-11-30). 나우캐스트 포털의 지표 소개(nowcastInfo.do)에서 확인한 것만 적는다:
+  // 신용카드 이용금액은 "가계 — 가계지출" 부문(신한카드), 가맹점 카드매출액은 "사업체 — 매출" 부문(신한카드·한국정보통신).
+  // 포괄 범위의 세부 기준(온라인·해외 결제 포함 여부 등)은 포털에 공개돼 있지 않아 적지 않는다.
+  const FOOTNOTES: Record<string, string> = {
+    "카드 이용금액": "주) 카드 회원(가계)이 결제한 금액 기준. 나우캐스트 '가계지출' 지표로 신한카드 자료를 집계.",
+    "카드 이용금액 4주 평균": "주) 위 증감률의 최근 4주 단순평균. 명절·연휴로 주별 값이 튀는 것을 고르게 본 값.",
+    "가맹점 카드매출액": "주) 가맹점(사업체)이 카드로 받은 매출 기준. 나우캐스트 '사업체 매출' 지표로 신한카드·한국정보통신 자료를 집계 — 집계 대상이 달라 카드 이용금액과 수치가 다를 수 있음.",
+  };
+  for (const kpi of kpis) kpi.footnote = FOOTNOTES[kpi.label];
+
+  return {
+    periodLabel: `${latest.p.slice(0, 4)}년 ${Number(latest.p.slice(5, 7))}월 ${Number(latest.p.slice(8, 10))}일 주`,
+    basis: "전년동기비(52주 전 같은 주 대비) · 주 기준일은 금요일 · 한 주 값과 4주 평균을 함께 본다",
+    headline,
+    bullets,
+    kpis,
+    sections: builtSections,
+    others: WEEKLY_OTHERS.map((item) => otherRowOf(item, ctx)).filter((row): row is BriefOtherRow => row !== null),
+    notes: [
+      "문장은 수치에서 규칙으로 뽑은 사실 요약이다 — 전주 대비 방향, 연속 증감, 최근 몇 주來 최고·최저, 4주 평균의 흐름, 카드 이용금액과 가맹점 매출의 차. 원인 해석은 담지 않는다.",
+      "주간 값은 명절·연휴가 어느 주에 들었는지에 따라 크게 튄다 — 방향은 4주 평균으로 판단하는 편이 안전하다.",
+      "그래프의 세로 점선은 명절(설·추석)과 지원금·소비쿠폰 지급이 든 주다(나우캐스트 포털의 사건 목록). 값이 전년동기비라 1년 전 같은 주의 사건도 '전년 …'으로 옅게 표시한다.",
+      "카드 이용금액의 '전체'는 업종 합계가 아니다 — 포털이 따로 공표하는 업종은 7개뿐이고 전체에는 그 밖의 지출이 들어 있어, 전체와 업종별 증감의 방향이 다를 수 있다.",
+      "나우캐스트의 업종 분류에는 화장품(뷰티)이 따로 없어 주간 브리핑에는 뷰티 구간이 없다. 가맹점 카드매출액의 오락 스포츠 및 문화는 월간으로만 공표돼 뺐다.",
+      "소비 여건(날씨·물가·금융)은 카드 지표와 나란히 보여 주는 참고 자료다 — 날씨는 재분석 자료의 5대 도시 평균, 미세먼지는 모형값이라 기상청·에어코리아 관측과 다를 수 있다.",
+      ...(context?.notes ?? []),
+    ],
+  };
+}
+
+// ───────────────────────── 조회 ─────────────────────────
+
+const TTL_MS = 6 * 60 * 60 * 1000;
+const MIN_REFRESH_GAP_MS = 60 * 1000;
+const FAIL_BACKOFF_MS = 10 * 60 * 1000;
+const CARD_GAP_MS = 350;
+/** 전년동기대비와 "최근 N개월來"를 보려면 몇 해가 필요하다 */
+const MONTHLY_START = "201901";
+const QUARTERLY_START = "2017Q1";
+
+type Memo = {
+  brief: ConsumptionBrief | null;
+  expiresAt: number;
+  attemptedAt: number;
+  failedAt: number;
+  inflight: Promise<ConsumptionBrief> | null;
+  /** 나우캐스트가 막혔을 때 쓰는 지난 카드 주간 자료 */
+  cardWeekly: Record<string, Point[]>;
+};
+const memo: Memo = ((globalThis as Record<string, unknown>).__consumptionBrief ??= {
+  brief: null,
+  expiresAt: 0,
+  attemptedAt: 0,
+  failedAt: 0,
+  inflight: null,
+  cardWeekly: {},
+}) as Memo;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 한 번에 몇 개씩만 — ECOS 자체 상한(3분 120회)을 넘지 않게 */
+async function pooled<T>(jobs: Array<() => Promise<T>>, size: number): Promise<T[]> {
+  const results: T[] = new Array(jobs.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(size, jobs.length) }, async () => {
+      while (next < jobs.length) {
+        const index = next;
+        next += 1;
+        results[index] = await jobs[index]();
+      }
+    })
+  );
+  return results;
+}
+
+async function fetchQuarterlyLevels(table: string, code: string): Promise<Level> {
+  const apiKey = process.env.ECOS_API_KEY?.trim();
+  if (!apiKey) throw new Error("ECOS_API_KEY 가 설정되지 않았습니다.");
+  const now = new Date(Date.now() + 9 * 3_600_000);
+  const end = `${now.getUTCFullYear()}Q${Math.ceil((now.getUTCMonth() + 1) / 3)}`;
+  const url = `https://ecos.bok.or.kr/api/StatisticSearch/${encodeURIComponent(apiKey)}/json/kr/1/200/${table}/Q/${QUARTERLY_START}/${end}/${code}`;
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`ECOS HTTP ${res.status}`);
+  const json = (await res.json()) as { StatisticSearch?: { row?: Array<{ TIME: string; DATA_VALUE: string }> }; RESULT?: { CODE: string; MESSAGE: string } };
+  if (json.RESULT && json.RESULT.CODE !== "INFO-200") throw new Error(`ECOS ${json.RESULT.CODE}: ${json.RESULT.MESSAGE}`);
+  return (json.StatisticSearch?.row ?? [])
+    .map((row) => ({ p: row.TIME, v: Number(row.DATA_VALUE) }))
+    .filter((x) => /^\d{4}Q[1-4]$/.test(x.p) && Number.isFinite(x.v))
+    .sort((a, b) => a.p.localeCompare(b.p));
+}
+
+async function build(): Promise<ConsumptionBrief> {
+  const status: SourceStatus[] = [];
+  const endMonth = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7).replace("-", "");
+  const keys = Object.keys(IND);
+
+  // ① ECOS 월간(소매판매·서비스업생산)과 분기(국민계정)
+  const monthlyLevel: Record<string, Level> = {};
+  const quarterlyLevel: Record<string, Level> = {};
+
+  // ①-0 KOSIS — 발표 당일에 실린다. 표·항목(경상/불변)별로 한 번씩, 네 번이면 다 받는다. 실패하면 아래 ECOS 가 그 계열을 받는다.
+  let kosisNote: string | null = null;
+  if (kosisKey()) {
+    const groups = new Map<string, { tblId: string; itmId: string; items: Array<{ key: string; code: string }> }>();
+    for (const key of keys) {
+      const src = IND[key].src;
+      if (src.kind !== "retail" && src.kind !== "service") continue;
+      const code = src.kind === "retail" ? src.code : KOSIS_SERVICE_CODE[src.code];
+      if (!code) continue;
+      const tblId = src.kind === "retail" ? "DT_1K41012" : "DT_1KC2020";
+      const itmId = src.real ? "T2" : "T1";
+      const group = groups.get(`${tblId}:${itmId}`) ?? { tblId, itmId, items: [] };
+      group.items.push({ key, code });
+      groups.set(`${tblId}:${itmId}`, group);
+    }
+    let got = 0;
+    for (const group of groups.values()) {
+      try {
+        const byCode = await fetchKosisMonthly({
+          orgId: "101",
+          tblId: group.tblId,
+          itmId: group.itmId,
+          codes: [...new Set(group.items.map((item) => item.code))],
+          start: MONTHLY_START,
+          end: endMonth,
+        });
+        for (const item of group.items) {
+          const points = byCode[item.code];
+          if (!points?.length) continue;
+          monthlyLevel[item.key] = monthlyLevels(points);
+          status.push({ key: `brief:${item.key}`, label: IND[item.key].name, ok: true, count: points.length });
+          got += 1;
+        }
+      } catch (error) {
+        kosisNote = `KOSIS 조회 실패(${error instanceof Error ? error.message : "오류"}) — 그 계열은 ECOS 로 받았다.`;
+      }
+    }
+    if (!got && !kosisNote) kosisNote = "KOSIS 에서 받은 계열이 없어 ECOS 로 받았다.";
+  }
+
+  await pooled(
+    keys
+      .filter((key) => IND[key].src.kind !== "card")
+      .map((key) => async () => {
+        const src = IND[key].src;
+        if (src.kind === "card" || src.kind === "cinema") return;
+        // KOSIS 에서 이미 받은 계열은 건너뛴다
+        if (monthlyLevel[key]?.length) return;
+        try {
+          if (src.kind === "na") {
+            quarterlyLevel[key] = await fetchQuarterlyLevels(src.table, src.code);
+          } else {
+            const retail = src.kind === "retail";
+            const points = await fetchEcosSeries({
+              statCode: retail ? "901Y100" : "901Y038",
+              cycle: "M",
+              itemCode1: src.code,
+              itemCode2: retail ? (src.real ? "T2" : "T1") : src.real ? "2" : "1",
+              start: MONTHLY_START,
+              end: endMonth,
+            });
+            monthlyLevel[key] = monthlyLevels(points);
+          }
+          const count = (monthlyLevel[key] ?? quarterlyLevel[key] ?? []).length;
+          status.push({ key: `brief:${key}`, label: nameOf(key), ok: count > 0, count, message: count ? undefined : "응답에 데이터가 없습니다." });
+        } catch (error) {
+          status.push({ key: `brief:${key}`, label: nameOf(key), ok: false, count: 0, message: error instanceof Error ? error.message : "알 수 없는 오류" });
+        }
+      }),
+    6
+  );
+
+  // ①-2 소비자동향조사 — 수준 지표
+  const csiMonthly: Record<string, Level> = {};
+  await pooled(
+    Object.keys(CSI).map((key) => async () => {
+      try {
+        const points = await fetchEcosSeries({ statCode: "511Y002", cycle: "M", itemCode1: CSI[key].code, itemCode2: "99988", start: MONTHLY_START, end: endMonth });
+        csiMonthly[key] = monthlyLevels(points);
+        status.push({ key: `brief:${key}`, label: CSI[key].name, ok: points.length > 0, count: points.length, message: points.length ? undefined : "응답에 데이터가 없습니다." });
+      } catch (error) {
+        status.push({ key: `brief:${key}`, label: CSI[key].name, ok: false, count: 0, message: error instanceof Error ? error.message : "알 수 없는 오류" });
+      }
+    }),
+    4
+  );
+  // ①-3 극장 관객수 — KOBIS 월별 통계. 이번 달은 아직 덜 찼으므로 뺀다
+  const cinemaLevels: Record<string, Level> = {};
+  try {
+    const nowKst = new Date(Date.now() + 9 * 3_600_000);
+    const thisMonth = nowKst.toISOString().slice(0, 7);
+    const rows = (await fetchCinemaMonthly(nowKst.getUTCFullYear() - 4, nowKst.getUTCFullYear())).filter((row) => row.month < thisMonth);
+    for (const key of keys) {
+      const src = IND[key].src;
+      if (src.kind !== "cinema") continue;
+      monthlyLevel[key] = rows.map((row) => ({ p: row.month, v: row[src.field] }));
+      cinemaLevels[key] = monthlyLevel[key];
+      status.push({ key: `brief:${key}`, label: IND[key].name, ok: rows.length > 0, count: rows.length, message: rows.length ? undefined : "KOBIS 표를 읽지 못했습니다." });
+    }
+  } catch (error) {
+    status.push({ key: "brief:cinema.total", label: "극장 관객수", ok: false, count: 0, message: error instanceof Error ? error.message : "알 수 없는 오류" });
+  }
+  Object.assign(csiMonthly, cinemaLevels);
+
+  // ①-4 월간·분기 소비 여건(날씨·물가·금융)
+  const periodContext = await loadPeriodContext().catch((error: unknown) => ({
+    monthly: {} as Record<string, Level>,
+    quarterly: {} as Record<string, Level>,
+    notes: [`소비 여건 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`],
+  }));
+  Object.assign(csiMonthly, periodContext.monthly);
+
+  const csiQuarterly: Record<string, Level> = Object.fromEntries(Object.entries(csiMonthly).map(([key, level]) => [key, quarterlyLevels(level)]));
+
+  // ② 카드 주간 지수 — 주간 화면의 조회가 끝난 뒤에 순차로 (포털은 요청이 몰리면 빈 응답을 준다)
+  const weeklyData = await getConsumptionData(false).catch(() => null);
+  const cardWeekly: Record<string, Point[]> = {};
+  let throttled: string | null = null;
+  for (const key of keys) {
+    const src = IND[key].src;
+    if (src.kind !== "card") continue;
+    if (throttled) {
+      status.push({ key: `brief:${key}`, label: nameOf(key), ok: false, count: 0, message: throttled });
+      continue;
+    }
+    try {
+      const points = await fetchNowcastSeries("card", src.code, CONSUMPTION_GROUPS.card.clsCode ?? INDUSTRY_CLS_CODE, "0");
+      if (points.length) cardWeekly[key] = points;
+      status.push({ key: `brief:${key}`, label: nameOf(key), ok: points.length > 0, count: points.length, message: points.length ? undefined : "응답에 데이터가 없습니다." });
+      await sleep(CARD_GAP_MS);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "알 수 없는 오류";
+      if (error instanceof EmptyResponseError) throttled = message;
+      status.push({ key: `brief:${key}`, label: nameOf(key), ok: false, count: 0, message });
+    }
+  }
+  // 그래프에 표시할 사건 — 못 받으면 지난번 것을 그대로 쓴다
+  if (!throttled) {
+    try {
+      const events = await fetchNowcastEvents();
+      if (events.length) chartEvents = events;
+    } catch {
+      // 표시가 빠질 뿐이라 조용히 넘어간다
+    }
+  }
+
+  // 못 받은 카드 계열은 지난 자료로 메운다
+  const staleCard: string[] = [];
+  for (const key of keys) {
+    if (IND[key].src.kind !== "card") continue;
+    if (cardWeekly[key]) memo.cardWeekly[key] = cardWeekly[key];
+    else if (memo.cardWeekly[key]) {
+      cardWeekly[key] = memo.cardWeekly[key];
+      staleCard.push(nameOf(key));
+    }
+  }
+
+  // ③ 월간·분기 전년동기대비로
+  const monthly: Record<string, Yoy> = {};
+  const quarterly: Record<string, Yoy> = {};
+  const provisional = new Map<string, { p: string; weeks: number }>();
+  for (const key of keys) {
+    const src = IND[key].src;
+    if (src.kind === "card") {
+      const card = cardSeries(cardWeekly[key] ?? []);
+      monthly[key] = card.monthly;
+      quarterly[key] = card.quarterly;
+      if (card.provisional) provisional.set(key, card.provisional);
+    } else if (src.kind === "na") {
+      quarterly[key] = yoyOf(quarterlyLevel[key] ?? []);
+    } else {
+      monthly[key] = yoyOf(monthlyLevel[key] ?? []);
+      quarterly[key] = yoyOf(quarterlyLevels(monthlyLevel[key] ?? []));
+    }
+  }
+
+  const cardNote = Object.keys(cardWeekly).length ? [] : ["카드 이용금액(나우캐스트)을 받지 못해 카드 관련 수치·문장이 빠져 있다."];
+  Object.assign(csiQuarterly, periodContext.quarterly);
+  cardNote.push(...periodContext.notes);
+  if (kosisNote) cardNote.push(kosisNote);
+  // 산업활동동향은 다음 달 말에 발표되고 ECOS 에는 그보다 하루 이틀 늦게 실린다 — 발표됐을 때인데 아직 안 실렸으면 화면에 알린다
+  {
+    const nowKst = new Date(Date.now() + 9 * 3_600_000);
+    const expected = new Date(Date.UTC(nowKst.getUTCFullYear(), nowKst.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+    const latestOfficial = monthly["retail.total"]?.at(-1)?.p;
+    if (latestOfficial && latestOfficial < expected && nowKst.getUTCDate() >= 28) {
+      cardNote.push(
+        `${Number(expected.slice(5, 7))}월 산업활동동향(소매판매·서비스업생산)은 발표 시기가 됐지만 ${kosisKey() ? "KOSIS·ECOS" : "한국은행 ECOS"} 에 아직 실리지 않아 ${Number(latestOfficial.slice(5, 7))}월까지만 반영돼 있다 — ECOS 에 올라오면 자동으로 바뀐다.`
+      );
+    }
+  }
+  const monthlyView = viewOf("monthly", monthly, provisional, cardNote, csiMonthly);
+  const quarterlyView = viewOf("quarterly", quarterly, new Map(), cardNote, csiQuarterly);
+
+  // 기간별 화면 — 올해 1월(1분기)부터 최근 기간까지 (사용자 지시, 2026-11-30). 지난 기간은 그 기간까지의 자료만 남기고 같은 규칙으로 다시 만든다.
+  // 공식 통계(소매판매)가 나온 기간이 기준이다 — 새 달이 발표되면 버튼이 하나 늘고, 해가 바뀌면 새해 1월부터 다시 쌓인다.
+  const cutAt = <T extends { p: string }>(map: Record<string, T[]>, asOf: string): Record<string, T[]> =>
+    Object.fromEntries(Object.entries(map).map(([key, list]) => [key, list.filter((item) => item.p <= asOf)]));
+  const PAST_NOTE = "지난 기간의 화면은 그 기간까지의 자료만으로 다시 계산한 것이다 — 이후 수정된 통계값이 반영돼 있어 당시 발표치와 조금 다를 수 있다.";
+  const periodViews = (mode: Mode, series: Record<string, Yoy>, levels: Record<string, Level>, latestView: BriefView | null): BriefPeriodView[] => {
+    const official = series["retail.total"] ?? [];
+    const last = official.at(-1)?.p;
+    if (!last || !latestView) return [];
+    const year = last.slice(0, 4);
+    const out: BriefPeriodView[] = [];
+    for (const { p } of official) {
+      if (!p.startsWith(year)) continue;
+      const view = p === last ? latestView : viewOf(mode, cutAt(series, p), new Map(), [...cardNote, PAST_NOTE], cutAt(levels, p));
+      if (view) out.push({ key: p, label: WORDS[mode].periodText(p), view });
+    }
+    return out;
+  };
+  const monthlyViews = periodViews("monthly", monthly, csiMonthly, monthlyView);
+  const quarterlyViews = periodViews("quarterly", quarterly, csiQuarterly, quarterlyView);
+  const weekContext = weeklyData?.series["card:total"]?.length
+    ? await loadWeekContexts(weeklyData.series["card:total"]).catch((error: unknown) => ({ weeks: [], notes: [`소비 여건 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`] }))
+    : null;
+  // 농축수산물 소매가 — 카드 지표의 최근 13주 기준일마다
+  let weekContextWithPrices: { weeks: WeekContext[]; notes: string[]; prices?: PriceWeek[] } | null = weekContext;
+  if (weekContext && weeklyData?.series["card:total"]?.length) {
+    const bases = weeklyData.series["card:total"].slice(-13).map((point) => point.date);
+    const priced = await loadPriceWeeks(bases).catch(() => ({ weeks: [] as PriceWeek[], note: "농축수산물 소매가(KAMIS)를 받지 못했다." }));
+    weekContextWithPrices = { ...weekContext, prices: priced.weeks, notes: [...weekContext.notes, ...(priced.note ? [priced.note] : [])] };
+  }
+  // 극장 관객수(주간) — KOBIS 일별 값을 주 기준일까지 7일씩 더하고, 52주 전 같은 주와 견준다
+  let weeklyCinema: { yoy: Record<string, Yoy>; levels: Record<string, Level> } | null = null;
+  if (weeklyData?.series["card:total"]?.length) {
+    try {
+      const bases = weeklyData.series["card:total"].slice(-17).map((point) => point.date);
+      const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+      const daysOf = (base: string) => Array.from({ length: 7 }, (_, i) => shift(base, i - 6));
+      const months = bases.flatMap((base) => [...daysOf(base), ...daysOf(shift(base, -364))].map((date) => date.slice(0, 7)));
+      const daily = await fetchCinemaDaily(months);
+      const sumOf = (base: string, field: "admissions" | "sales"): number | null => {
+        const values = daysOf(base).map((date) => daily.get(date)?.[field]);
+        return values.every((value) => typeof value === "number") ? (values as number[]).reduce((a, b) => a + b, 0) : null;
+      };
+      const yoy: Record<string, Yoy> = {};
+      const levels: Record<string, Level> = {};
+      for (const [key, field] of [
+        ["wk.cinema.total", "admissions"],
+        ["wk.cinema.sales", "sales"],
+      ] as const) {
+        yoy[key] = [];
+        levels[key] = [];
+        for (const base of bases) {
+          const now = sumOf(base, field);
+          const before = sumOf(shift(base, -364), field);
+          if (now === null) continue;
+          levels[key].push({ p: base, v: now });
+          if (before) yoy[key].push({ p: base, v: Number(((now / before - 1) * 100).toFixed(1)) });
+        }
+      }
+      const raw = yoy["wk.cinema.total"];
+      yoy["wk.cinema.total.ma4"] = raw
+        .map((item, index) => (index < 3 ? null : { p: item.p, v: Number(mean(raw.slice(index - 3, index + 1).map((x) => x.v)).toFixed(1)) }))
+        .filter((x): x is { p: string; v: number } => x !== null);
+      weeklyCinema = { yoy, levels };
+      status.push({ key: "brief:wk.cinema", label: "극장 관객수(주간)", ok: raw.length > 0, count: raw.length, message: raw.length ? undefined : "KOBIS 일별 표를 읽지 못했습니다." });
+    } catch (error) {
+      status.push({ key: "brief:wk.cinema", label: "극장 관객수(주간)", ok: false, count: 0, message: error instanceof Error ? error.message : "알 수 없는 오류" });
+    }
+  }
+  const weeklyView = weeklyData ? weeklyViewOf(weeklyData.series, weekContextWithPrices, weeklyCinema) : null;
+  if (!monthlyView && !quarterlyView && !weeklyView) {
+    throw new Error(status.find((entry) => !entry.ok)?.message ?? "소비동향 브리핑 자료를 받지 못했습니다.");
+  }
+  return {
+    fetchedAt: new Date().toISOString(),
+    weekly: weeklyView,
+    monthly: monthlyView,
+    quarterly: quarterlyView,
+    monthlyViews,
+    quarterlyViews,
+    status,
+    ...(staleCard.length ? { stale: `카드 이용금액 일부(${staleCard.length}개 계열)는 새로 받지 못해 지난 자료를 썼습니다.` } : {}),
+  };
+}
+
+/**
+ * 소비동향 브리핑 한 벌 — 6시간 캐시. force(새로고침)는 마지막 조회 뒤 1분 안이면 무시한다(주간·월간 화면과 같은 규칙).
+ * 실패하면 받아 둔 것이 있을 때 그것을 stale 사유와 함께 준다.
+ */
+export async function getConsumptionBrief(forceRequested = false): Promise<ConsumptionBrief> {
+  const now = Date.now();
+  const force = forceRequested && now - memo.attemptedAt >= MIN_REFRESH_GAP_MS;
+  if (!force && memo.brief && memo.expiresAt > now) return memo.brief;
+  if (memo.inflight) return memo.inflight;
+  if (!force && memo.failedAt && now - memo.failedAt < FAIL_BACKOFF_MS && memo.brief) return memo.brief;
+
+  memo.attemptedAt = now;
+  memo.inflight = (async () => {
+    try {
+      const brief = await build();
+      memo.brief = brief;
+      memo.expiresAt = Date.now() + TTL_MS;
+      memo.failedAt = 0;
+      return brief;
+    } catch (error) {
+      memo.failedAt = Date.now();
+      const message = error instanceof Error ? error.message : "알 수 없는 오류";
+      console.warn("[consumption-brief] 조회 실패:", message);
+      if (memo.brief) return { ...memo.brief, stale: message };
+      throw error;
+    } finally {
+      memo.inflight = null;
+    }
+  })();
+  return memo.inflight;
+}

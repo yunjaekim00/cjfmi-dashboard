@@ -278,12 +278,23 @@ export const CHARTS: CatalogChart[] = [
   fxChart("usdrub", "러시아 루블 (루블/달러)", "루블", 2),
 ];
 
-export const TABS: Array<{ id: TabId; label: string }> = [
-  { id: "overview", label: "0. 종합 지표" },
-  { id: "rates", label: "1. 금리" },
-  { id: "fx", label: "2. 환율" },
-  { id: "weekly", label: "3. 주간 모니터링" },
-  { id: "consumption", label: "4. 국내 소비동향" },
+/**
+ * 탭은 두 묶음으로 나눈다 (사용자 지시, 2026-11-30): 실물경제 · 금융/외환시장.
+ * 실물경제에는 지금 국내 소비동향 하나 — 뒤에 경기판단 등을 여기에 더한다. 묶음 안의 순서가 화면의 순서다.
+ */
+export type TabGroupId = "real" | "finance";
+
+export const TAB_GROUPS: Array<{ id: TabGroupId; label: string }> = [
+  { id: "real", label: "실물경제" },
+  { id: "finance", label: "금융/외환시장" },
+];
+
+export const TABS: Array<{ id: TabId; label: string; group: TabGroupId }> = [
+  { id: "consumption", label: "국내 소비동향", group: "real" },
+  { id: "overview", label: "종합 지표", group: "finance" },
+  { id: "weekly", label: "주간 모니터링", group: "finance" },
+  { id: "rates", label: "금리", group: "finance" },
+  { id: "fx", label: "환율", group: "finance" },
 ];
 
 /** 화면에 실제로 쓰이는 계열만 조회한다. */

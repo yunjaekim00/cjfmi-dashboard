@@ -95,6 +95,336 @@ button {
   color: var(--wk-blue);
 }
 
+/*
+ * ─────────── 4. 국내 소비동향 브리핑 ───────────
+ * "3. 주간 모니터링" 보고서와 한 식구 — 같은 서체(CJ ONLYONE), 검정 글, 보고서 파랑(#0000CC) 꼬리표, 회색 요약 상자.
+ * 참고한 실적 브리핑 화면과 닮지 않게 색 띠·색 상자를 쓰지 않는다(사용자 지시, 2026-11-30).
+ * 서체 파일은 300 굵기 하나뿐이라 굵은 글씨(.cb-bold)는 브라우저가 합성한다(.wk-box 와 같다).
+ * 검정 일색이 우울해 보인다는 지적(사용자, 2026-11-30)에 따라 번호 딱지·밑줄·요약 상자를 청록 계열로 밝혔다 —
+ * 글은 짙은 남회색, 강조는 --cb-accent, 바탕은 옅은 민트. 차트의 최근 값 막대와 같은 색이다.
+ */
+.cb {
+  --cb-ink: #1f2a37;
+  --cb-accent: #1f9e8c;
+  --cb-accent-deep: #0f766e;
+  --cb-tint: #eef8f5;
+  --cb-tint-line: #bfe3da;
+  font-family:
+    var(--font-cj-onlyone), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-weight: 300;
+  font-synthesis: weight;
+  color: var(--cb-ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.cb-bold {
+  font-weight: 700;
+}
+
+/* 보고서 한 장 — 흰 바탕, 넉넉한 여백 */
+.cb-sheet {
+  background: #fff;
+  border: 1px solid #e2e8e6;
+  border-top: 4px solid var(--cb-accent);
+  border-radius: 6px;
+  padding: 24px 30px 24px;
+}
+
+/* 제목 줄 — 굵은 밑줄 두 겹 */
+.cb-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cb-tint-line);
+}
+
+/* 요약 상자 — 주간 모니터링의 요약 상자와 같은 회색 둥근 상자 */
+.cb-summary {
+  margin-top: 16px;
+  background: var(--cb-tint);
+  border: 1.5px solid var(--cb-tint-line);
+  border-radius: 15px;
+  padding: 14px 22px 16px;
+}
+
+.cb-line {
+  line-height: 1.75;
+}
+
+/* 구간 머리 — 번호 + 굵은 밑줄 */
+.cb-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--cb-accent);
+}
+
+.cb-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  background: var(--cb-accent);
+  color: #fff;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 왼쪽 바로가기 + 보고서 — 넓은 화면에서는 두 칸, 좁으면 바로가기가 위로 */
+.cb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 1180px) {
+  .cb-layout {
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+}
+
+.cb-nav {
+  background: #fff;
+  border: 1px solid #e2e8e6;
+  border-radius: 6px;
+  padding: 10px 10px 12px;
+}
+
+@media (min-width: 1180px) {
+  .cb-nav {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+}
+
+.cb-nav-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cb-accent-deep);
+  padding: 0 4px 6px;
+  border-bottom: 1px solid var(--cb-tint-line);
+}
+
+.cb-nav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin-top: 6px;
+}
+
+@media (min-width: 1180px) {
+  .cb-nav-list {
+    display: block;
+  }
+}
+
+.cb-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  color: var(--cb-ink);
+}
+
+.cb-nav-item:hover,
+.cb-nav-subitem:hover {
+  background: var(--cb-tint);
+  color: var(--cb-accent-deep);
+}
+
+.cb-nav-no {
+  font-size: 11px;
+  color: var(--cb-accent);
+}
+
+.cb-nav-sub {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  .cb-nav-sub {
+    display: block;
+    margin: 0 0 4px 22px;
+    border-left: 1px solid var(--cb-tint-line);
+  }
+}
+
+.cb-nav-subitem {
+  display: block;
+  width: 100%;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  text-align: left;
+  color: #4b5563;
+}
+
+/* 바로가기로 옮겨 갔을 때 위쪽이 화면 끝에 붙지 않게 */
+.cb-anchor {
+  scroll-margin-top: 14px;
+}
+
+/* 달·분기 고르기 — 제목 줄 아래의 버튼, 누르면 아래로 목록 */
+.cb-picker {
+  position: relative;
+  display: inline-block;
+  margin-top: 12px;
+}
+
+.cb-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--cb-accent);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 14px;
+  color: var(--cb-ink);
+}
+
+.cb-picker-button:hover {
+  background: var(--cb-tint);
+}
+
+.cb-picker-caption {
+  font-size: 12px;
+  color: var(--cb-accent-deep);
+}
+
+.cb-picker-caret {
+  font-size: 11px;
+  color: var(--cb-accent-deep);
+}
+
+.cb-picker-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--cb-tint-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.14);
+}
+
+.cb-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--cb-ink);
+}
+
+.cb-picker-item:hover {
+  background: var(--cb-tint);
+}
+
+.cb-picker-item-on,
+.cb-picker-item-on:hover {
+  background: var(--cb-accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.cb-picker-tag {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(31, 158, 140, 0.14);
+  color: var(--cb-accent-deep);
+}
+
+.cb-picker-item-on .cb-picker-tag {
+  background: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+/* 차트의 값 라벨 — 선이 지나가도 읽히게 흰 테두리를 두른다 */
+.cb-chart-label {
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* 개조식 한 줄 — "· (꼬리표) 문장" */
+.cb-bullet {
+  position: relative;
+  padding-left: 14px;
+  line-height: 1.7;
+}
+
+.cb-dot {
+  position: absolute;
+  left: 2px;
+  top: 0.72em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--cb-accent);
+}
+
+/*
+ * 상자 아래 시사점(차주 전망) "⇨ 시장은 … 주목" — 참고 보고서(Word)의 그 줄과 같은 서식:
+ *   CJ ONLYONE 300 + 굵게 · 13pt · 검정 · 줄간격 22pt(440twip) · 단락 앞 8pt(160twip) · 괄호는 11pt 보통 굵기(.wk-note)
+ * 상자(.wk-box) 밖에 있어 서체·--wk-pt 를 여기서 다시 준다.
+ * 아래 "지표 주간 변동" 줄(작은 회색 글씨)과 붙어 보이지 않게 아래를 띄운다 (사용자 지시, 2026-11-30).
+ */
+.wk-outlook {
+  --wk-pt: 1.5px;
+
+  font-family:
+    var(--font-cj-onlyone), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-weight: 700;
+  font-synthesis: weight;
+  color: #000;
+  font-size: calc(var(--wk-pt) * 13);
+  line-height: calc(var(--wk-pt) * 22);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+
+  margin: calc(var(--wk-pt) * 8) 0 calc(var(--wk-pt) * 16);
+  /* 화살표는 내어쓰기 — 둘째 줄이 생기면 본문 첫 글자에 맞춘다 */
+  padding-left: calc(var(--wk-pt) * 26);
+  text-indent: calc(var(--wk-pt) * -18);
+}
+
+.wk-outlook-arrow {
+  display: inline-block;
+  width: calc(var(--wk-pt) * 18);
+  text-indent: 0;
+}
+
 /* "(AI 클라우드社)", "(-860만배럴, 전주比)" 같은 보충설명 */
 .wk-note {
   font-size: calc(var(--wk-pt) * 11);

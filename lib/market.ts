@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
-import { fetchLiveQuotes, usCloseDate, type LiveQuotesResult } from "@/lib/market-live";
+import { LIVE_SOURCES, fetchLiveQuotes, usCloseDate, type LiveQuotesResult } from "@/lib/market-live";
 import {
   FX_CLOSE_IDS,
   FX_SERIES,
@@ -156,14 +156,41 @@ export async function listMarketSnapshots(): Promise<MarketSnapshot[]> {
       for (const item of file.fx.items) if (item.latest) values[FX_SERIES[item.id]] = item.latest.value;
     }
     if (!Object.keys(values).length) continue;
+    const at = file.snapshot?.at ?? file.liveAt ?? file.generatedAt;
+    // 위안은 2026-11-30 부터 인민은행 고시환율이다(블룸버그 CNYMUSD 기준). 그 전 스냅샷에는 시장 환율이 들어 있어
+    // 그대로 견주면 0.5~1% 어긋난다 — 그날의 고시환율로 바꿔 둔다 (이력에 없으면 비교에서 뺀다).
+    if (at < YUAN_FIXING_SINCE && values.usdcny !== undefined) {
+      const fixing = await yuanFixingOn(new Date(Date.parse(at) + 9 * 3_600_000).toISOString().slice(0, 10));
+      if (fixing === null) delete values.usdcny;
+      else values.usdcny = fixing;
+    }
     out.push({
       prefix: name.replace(/-weekly-market\.json$/, ""),
-      at: file.snapshot?.at ?? file.liveAt ?? file.generatedAt,
+      at,
       values,
       kind: "report",
     });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** 환율표의 위안을 시장 환율에서 인민은행 고시환율로 바꾼 시점 */
+const YUAN_FIXING_SINCE = "2026-11-30T00:00:00+09:00";
+
+/** 이력 캐시에서 그 날짜(없으면 그 전 가장 가까운 날, 열흘 이내)의 위안 고시환율 */
+async function yuanFixingOn(date: string): Promise<number | null> {
+  try {
+    const json = JSON.parse(await readFile(path.join(process.cwd(), "data", "market-history.json"), "utf8")) as {
+      series?: Record<string, { source?: string; points?: MarketPoint[] }>;
+    };
+    const entry = json.series?.usdcny;
+    if (!entry?.source?.includes("인민은행")) return null;
+    const point = (entry.points ?? []).filter((p) => p.date <= date).at(-1);
+    if (!point || Date.parse(date) - Date.parse(point.date) > 10 * 86_400_000) return null;
+    return point.value;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -203,8 +230,8 @@ const historyMemo: Map<string, HistoryMemo> = ((globalThis as Record<string, unk
 
 /**
  * 차트에 없는 환율표 계열(달러인덱스·유로·엔·위안·동)의 최근 3주 일별 값 — "종가 기준"의 직전보고일比에 쓴다
- * (buildCloseSnapshots 의 recentCloses). 출처는 스크립트의 이력 캐시 data/market-history.json(ECOS 고시, 달러인덱스는
- * ICE 산식, 위안은 교차환율)이라 마지막 /weekly 실행일까지만 있다 — 그 뒤 날짜는 buildCloseSnapshots 가 직전 값으로
+ * (buildCloseSnapshots 의 recentCloses). 출처는 스크립트의 이력 캐시 data/market-history.json(CNBC 일별 종가 · 위안은
+ * 인민은행 고시환율 · 동은 ECOS 고시)이라 마지막 /weekly 실행일까지만 있다 — 그 뒤 날짜는 buildCloseSnapshots 가 직전 값으로
  * 대신하고 화면이 그 날짜를 밝힌다. 파일이 없거나 형식이 틀리면 빈 객체.
  */
 export async function fxRecentCloses(today: string, days = 21): Promise<Record<string, MarketPoint[]>> {
@@ -215,7 +242,7 @@ export async function fxRecentCloses(today: string, days = 21): Promise<Record<s
     if (isMissing(error)) return {};
     throw error;
   }
-  const key = `${today}:${mtime}`;
+  const key = `${today}:${days}:${mtime}`;
   const cached = historyMemo.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.closes;
 
@@ -248,7 +275,7 @@ export async function fxRecentCloses(today: string, days = 21): Promise<Record<s
 // ───────────────────────── 열람 시점 시세 ─────────────────────────
 
 /** 차트 6개 + 환율표 계열 + 각주에만 있는 국고채 3년 */
-export const LIVE_IDS: string[] = [...new Set<string>([...MARKET_CHART_IDS, ...Object.values(FX_SERIES), "ktb3"])];
+export const LIVE_IDS: string[] = [...new Set<string>([...MARKET_CHART_IDS, ...Object.values(FX_SERIES), "ktb3"])].filter((id) => LIVE_SOURCES[id]);
 
 /** 같은 시세를 다시 쓰는 시간 — 새로고침을 연달아 해도 출처에는 1분에 한 번만 묻는다 (탭의 자동 갱신은 5분) */
 const LIVE_TTL_MS = 60 * 1000;

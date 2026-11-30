@@ -17,6 +17,8 @@
 import { readFileSync } from "node:fs";
 
 import { fetchLiveQuotes } from "./lib/live-quotes.mjs";
+import { fetchCnbcDailyCloses } from "./lib/cnbc-bars.mjs";
+import { fetchWtiActiveHistory } from "./lib/yahoo.mjs";
 
 // ── .env.local (있으면) ──
 try {
@@ -33,11 +35,12 @@ const ECOS_KEY = process.env.ECOS_API_KEY?.trim();
 /** lib/catalog.ts 의 SERIES 와 lib/weekly.ts 의 INDICATORS 를 합친 것 */
 const INDICATORS = [
   { id: "sp500", label: "S&P 500", unit: "", digits: 2, changeStyle: "pct", source: "fred", seriesId: "SP500" },
-  { id: "ust10", label: "美 10년물", unit: "%", digits: 2, changeStyle: "bp", source: "fred", seriesId: "DGS10" },
+  { id: "ust10", label: "美 10년물", unit: "%", digits: 2, changeStyle: "bp", source: "cnbc-bars", symbol: "US10Y" },
   { id: "kospi", label: "KOSPI", unit: "", digits: 2, changeStyle: "pct", source: "ecos", statCode: "802Y001", itemCode1: "0001000" },
   { id: "ktb3", label: "국고채 3년", unit: "%", digits: 2, changeStyle: "bp", source: "ecos", statCode: "817Y002", itemCode1: "010200000" },
-  { id: "usdkrw", label: "원/달러", unit: "원", digits: 1, changeStyle: "pct", source: "ecos", statCode: "731Y001", itemCode1: "0000001" },
-  { id: "wti", label: "WTI", unit: "$", digits: 2, changeStyle: "pct", source: "fred", seriesId: "DCOILWTICO" },
+  // 원달러·WTI 는 블룸버그 값과 맞춘다(2026-11-30) — scripts/weekly-market.mjs 의 RAW 와 같은 출처
+  { id: "usdkrw", label: "원/달러", unit: "원", digits: 1, changeStyle: "pct", source: "ecos", statCode: "731Y003", itemCode1: "0000013" },
+  { id: "wti", label: "WTI", unit: "$", digits: 2, changeStyle: "pct", source: "yahoo-wti" },
 ];
 
 function todayKst() {
@@ -124,7 +127,11 @@ async function main() {
       const points = (
         spec.source === "fred"
           ? await fetchFred(spec.seriesId, since)
-          : await fetchEcos(spec.statCode, spec.itemCode1, since, weekEnd)
+          : spec.source === "cnbc-bars"
+            ? await fetchCnbcDailyCloses(spec.symbol, since)
+            : spec.source === "yahoo-wti"
+            ? (await fetchWtiActiveHistory(since)).points.filter((p) => p.date < today)
+            : await fetchEcos(spec.statCode, spec.itemCode1, since, weekEnd)
       ).filter((p) => p.date <= weekEnd);
       const quote = live.quotes[spec.id];
       if (liveWanted && !quote) console.error(`[${spec.id}] 실시간 시세 실패 — 집계치 사용: ${live.errors[spec.id] ?? "원인 불명"}`);
