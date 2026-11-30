@@ -1328,12 +1328,13 @@ async function fetchPriceWeek(base: string): Promise<PriceWeek> {
   const key = process.env.KAMIS_CERT_KEY?.trim() || "test";
   const id = process.env.KAMIS_CERT_ID?.trim() || "test";
   const rows: PriceRow[] = [];
-  for (const category of PRICE_CATEGORIES) {
+  // 다섯 부류를 동시에 받는다 — 하나씩 받으면 13주 × 5부류가 30초를 넘겨 배포 서버(함수 시간 제한)에서 끊겼다 (2026-11-30)
+  await Promise.all(PRICE_CATEGORIES.map(async (category) => {
     const url = `https://www.kamis.or.kr/service/price/xml.do?action=dailyPriceByCategoryList&p_product_cls_code=01&p_country_code=&p_regday=${base}&p_convert_kg_yn=N&p_item_category_code=${category.code}&p_cert_key=${encodeURIComponent(key)}&p_cert_id=${encodeURIComponent(id)}&p_returntype=json`;
     type Item = { item_name?: unknown; kind_name?: unknown; rank?: unknown; dpr1?: unknown; dpr2?: unknown; dpr6?: unknown };
     const json = await fetchJsonWithTimeout<{ data?: { item?: Item[] } | unknown }>(url);
     const items = (json.data as { item?: Item[] } | undefined)?.item;
-    if (!Array.isArray(items)) continue;
+    if (!Array.isArray(items)) return;
     const num = (raw: unknown) => {
       const value = Number(String(raw ?? "").replace(/,/g, ""));
       return Number.isFinite(value) && value > 0 ? value : null;
@@ -1345,8 +1346,7 @@ async function fetchPriceWeek(base: string): Promise<PriceWeek> {
       if (now === null || yearAgo === null) continue;
       rows.push({ category: category.label, item: String(item.item_name ?? ""), kind: String(item.kind_name ?? ""), rank: String(item.rank ?? ""), now, yearAgo });
     }
-    await sleep(120);
-  }
+  }));
   const yoy = (row: PriceRow) => (row.now / row.yearAgo - 1) * 100;
   const round = (value: number | null) => (value === null ? null : Number(value.toFixed(1)));
   const byCategory: Record<string, number | null> = {};
@@ -1364,22 +1364,25 @@ async function fetchPriceWeek(base: string): Promise<PriceWeek> {
 async function loadPriceWeeks(bases: string[]): Promise<{ weeks: PriceWeek[]; note: string | null }> {
   const weeks: PriceWeek[] = [];
   let note: string | null = null;
-  // 최근 주부터 — 막히면 받은 데까지만
-  for (const base of [...bases].reverse()) {
+  // 기억해 둔 주는 그대로 쓰고, 없는 주만 네 개씩 동시에 받는다
+  const missing: string[] = [];
+  for (const base of bases) {
     const cached = priceMemo.get(base);
-    if (cached) {
-      weeks.push(cached);
-      continue;
-    }
-    if (note) continue;
-    try {
-      const week = await fetchPriceWeek(base);
-      if (week.count) priceMemo.set(base, week);
-      weeks.push(week);
-    } catch (error) {
-      note = `농축수산물 소매가(KAMIS)를 일부 받지 못했다(${error instanceof Error ? error.message : "오류"}).`;
-    }
+    if (cached) weeks.push(cached);
+    else missing.push(base);
   }
+  await pooled(
+    missing.map((base) => async () => {
+      try {
+        const week = await fetchPriceWeek(base);
+        if (week.count) priceMemo.set(base, week);
+        weeks.push(week);
+      } catch (error) {
+        note = `농축수산물 소매가(KAMIS)를 일부 받지 못했다(${error instanceof Error ? error.message : "오류"}).`;
+      }
+    }),
+    4
+  );
   return { weeks: weeks.sort((a, b) => a.p.localeCompare(b.p)), note };
 }
 
@@ -2036,6 +2039,19 @@ async function fetchQuarterlyLevels(table: string, code: string): Promise<Level>
 }
 
 async function build(): Promise<ConsumptionBrief> {
+  // 오래 걸리는 조회들을 처음에 한꺼번에 띄운다 — 차례로 받으면 배포 서버에서 60초를 넘겨 끊겼다(504, 2026-11-30).
+  // 나우캐스트(주간 화면 자료)는 15초쯤, 여건(날씨·물가·금융)과 극장은 각각 몇 초 걸린다. 아래에서 쓰는 곳에서 기다린다.
+  const weeklyDataPromise = getConsumptionData(false).catch(() => null);
+  const periodContextPromise = loadPeriodContext().catch((error: unknown) => ({
+    monthly: {} as Record<string, Level>,
+    quarterly: {} as Record<string, Level>,
+    notes: [`소비 여건 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`],
+  }));
+  const cinemaYear = new Date(Date.now() + 9 * 3_600_000).getUTCFullYear();
+  const cinemaMonthlyPromise = fetchCinemaMonthly(cinemaYear - 4, cinemaYear).then(
+    (rows) => ({ rows, error: null as string | null }),
+    (error: unknown) => ({ rows: [], error: error instanceof Error ? error.message : "알 수 없는 오류" })
+  );
   const status: SourceStatus[] = [];
   const endMonth = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7).replace("-", "");
   const keys = Object.keys(IND);
@@ -2135,7 +2151,9 @@ async function build(): Promise<ConsumptionBrief> {
   try {
     const nowKst = new Date(Date.now() + 9 * 3_600_000);
     const thisMonth = nowKst.toISOString().slice(0, 7);
-    const rows = (await fetchCinemaMonthly(nowKst.getUTCFullYear() - 4, nowKst.getUTCFullYear())).filter((row) => row.month < thisMonth);
+    const cinemaMonthly = await cinemaMonthlyPromise;
+    if (cinemaMonthly.error) throw new Error(cinemaMonthly.error);
+    const rows = cinemaMonthly.rows.filter((row) => row.month < thisMonth);
     for (const key of keys) {
       const src = IND[key].src;
       if (src.kind !== "cinema") continue;
@@ -2149,17 +2167,13 @@ async function build(): Promise<ConsumptionBrief> {
   Object.assign(csiMonthly, cinemaLevels);
 
   // ①-4 월간·분기 소비 여건(날씨·물가·금융)
-  const periodContext = await loadPeriodContext().catch((error: unknown) => ({
-    monthly: {} as Record<string, Level>,
-    quarterly: {} as Record<string, Level>,
-    notes: [`소비 여건 자료를 받지 못했다(${error instanceof Error ? error.message : "오류"}).`],
-  }));
+  const periodContext = await periodContextPromise;
   Object.assign(csiMonthly, periodContext.monthly);
 
   const csiQuarterly: Record<string, Level> = Object.fromEntries(Object.entries(csiMonthly).map(([key, level]) => [key, quarterlyLevels(level)]));
 
   // ② 카드 주간 지수 — 주간 화면의 조회가 끝난 뒤에 순차로 (포털은 요청이 몰리면 빈 응답을 준다)
-  const weeklyData = await getConsumptionData(false).catch(() => null);
+  const weeklyData = await weeklyDataPromise;
   const cardWeekly: Record<string, Point[]> = {};
   let throttled: string | null = null;
   for (const key of keys) {
