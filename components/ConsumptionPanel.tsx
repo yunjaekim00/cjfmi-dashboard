@@ -286,7 +286,7 @@ function weeklyChartSpec(id: string, label: string, groupLabel: string, monthly 
   return {
     id,
     tab: "consumption",
-    title: label === "전체" ? `${groupLabel} — 전체` : label,
+    title: label === "전체" ? `${groupLabel} : 전체` : label,
     unit: "%",
     digits: 1,
     cadence: monthly ? "월간(월말 기준) · 전년동기대비" : "주간 · 전년동기대비",
@@ -451,7 +451,7 @@ function MonthlyHeader() {
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="text-[15px] font-bold text-ink">
         [ 월간 소매판매액지수 · 서비스업생산지수 ]{" "}
-        <span className="ml-1 text-[12px] font-normal text-muted">경상지수(2020=100) · 전년동월비, %</span>
+        <span className="ml-1 text-[12px] font-normal text-muted">경상지수(2020=100) · %, YoY</span>
       </h2>
       <span className="text-[11px] text-muted">자료: 국가데이터처 산업활동동향 (ECOS 901Y100 · 901Y038)</span>
     </div>

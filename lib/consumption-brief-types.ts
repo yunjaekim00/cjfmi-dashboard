@@ -44,9 +44,14 @@ export type BriefSection = {
   title: string;
   /** 분야 요약 한두 문장 */
   summary: string;
+  /** 왜 그렇게 움직였는지 — 정부 발표·언론 보도에서 확인한 배경(data/consumption-commentary.json). 없으면 비운다 */
+  background?: string[];
   tone: BriefTone;
   blocks: BriefBlock[];
 };
+
+/** [배경] 문구의 출처 */
+export type BriefReference = { title: string; publisher: string; url: string; date: string | null };
 
 /** 맨 위 지표 카드 */
 export type BriefKpi = {
@@ -91,6 +96,7 @@ export type BriefView = {
   sections: BriefSection[];
   others: BriefOtherRow[];
   notes: string[];
+  references?: BriefReference[];
 };
 
 /** 기간 버튼 하나에 해당하는 화면 — "2026-09"·"9월" */

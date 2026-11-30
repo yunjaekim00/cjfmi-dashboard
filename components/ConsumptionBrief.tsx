@@ -84,23 +84,20 @@ function useBrief() {
 }
 
 /** 보고서의 강조 파랑 — "3. 주간 모니터링"의 [주간이슈] 라벨과 같은 색 */
-const REPORT_BLUE = "#0000cc";
 /* 글은 짙은 남회색, 꼬리표는 짙은 청록 — 검정 일색이 우울해 보인다는 지적(사용자, 2026-11-30)으로 밝혔다 */
-const INK = "#1f2a37";
-const TAG = "#0f766e";
-const ACCENT = "#1f9e8c";
+const INK = "#111827";
+const ACCENT = "#006ecd";
 /* 막대는 밝게 — 어둡다는 지적(사용자, 2026-11-30)에 따라 연회색 막대에 최근 값만 청록으로 */
-const BAR = "#e3e7ee";
-const BAR_LAST = "#5fb3a8";
+const BAR = "#d3dbe6";
+const BAR_LAST = "#006ecd";
 const AXIS = "#9ca3af";
-const LINE_COLORS = [REPORT_BLUE, "#d97706", "#6b7280"];
+const LINE_COLORS = ["#f08300", "#ef151e", "#6b7280"];
 
 const TONE_COLOR: Record<BriefTone, string> = {
   up: "var(--up)",
   down: "var(--down)",
   flat: INK,
 };
-const TONE_MARK: Record<BriefTone, string> = { up: "▲", down: "▼", flat: "" };
 const valueColor = (value: number | null) =>
   value === null || value === 0
     ? "var(--ink-2)"
@@ -110,7 +107,8 @@ const valueColor = (value: number | null) =>
 const signed = (value: number | null) =>
   value === null
     ? "—"
-    : `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)}`;
+    : // 감소는 세모(△) — 문장의 표기(lib/consumption-brief.ts 의 fmt)와 같다
+      `${value > 0 ? "+" : value < 0 ? "△" : ""}${Math.abs(value).toFixed(1)}`;
 
 export type BriefMode = "weekly" | "monthly" | "quarterly";
 const MODE_LABEL: Record<BriefMode, string> = {
@@ -129,7 +127,7 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
       return (
         <div className="cb flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-5 py-6">
           <p className="text-[13px]">
-            소비동향 브리핑을 불러오지 못했습니다 — {state.error}
+            소비동향 브리핑을 불러오지 못했습니다 : {state.error}
           </p>
           <button
             type="button"
@@ -181,7 +179,7 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
     <div className="cb space-y-4">
       {state.status === "error" ? (
         <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[12px]">
-          새로 받지 못했습니다 — {state.error}
+          새로 받지 못했습니다 : {state.error}
         </p>
       ) : null}
       {data.stale ? (
@@ -195,28 +193,39 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
         <div className="cb-layout">
           <SideNav view={view} />
           <article className="cb-sheet min-w-0">
-            <header className="cb-title cb-anchor" id="cb-top">
-              <div>
-                <p className="text-[12px] text-ink-2">
+            <header className="cb-hero cb-anchor" id="cb-top">
+              <div className="min-w-0">
+                <p className="cb-kicker">
                   국내 소비동향 · {MODE_LABEL[mode]} 브리핑
                 </p>
-                <h2 className="cb-bold mt-0.5 text-[22px] leading-tight">
-                  {view.periodLabel}
+                <h2 className="cb-hero-title">
+                  <Parens text={view.periodLabel} />
                 </h2>
+                <p className="cb-hero-basis">{view.basis}</p>
               </div>
-              <p className="tabular text-right text-[12px] text-ink-2">
-                {view.basis}
-                <br />
-                {formatShortDate(data.fetchedAt.slice(0, 10))} 조회 ·{" "}
+              <div className="cb-hero-meta">
+                <span className="cb-chip tabular">
+                  {formatShortDate(data.fetchedAt.slice(0, 10))} 조회
+                </span>
                 <button
                   type="button"
                   onClick={reload}
                   disabled={state.status === "loading"}
-                  className="underline underline-offset-2 hover:text-ink disabled:opacity-50"
+                  className="cb-refresh"
                 >
+                  <span aria-hidden>↻</span>{" "}
                   {state.status === "loading" ? "받는 중…" : "새로 받기"}
                 </button>
-              </p>
+                {/* A3 한 장 폭에 맞춰 인쇄 — 쪽 나눔은 globals.css 의 @media print */}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="cb-print"
+                  title="A3 용지에 맞춰 인쇄합니다(인쇄 창에서 용지 A3 선택)"
+                >
+                  <span aria-hidden>⎙</span> 인쇄
+                </button>
+              </div>
             </header>
 
             {periodViews.length > 1 && activeKey ? (
@@ -245,6 +254,23 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
                 <li key={index}>※ {note}</li>
               ))}
             </ul>
+            {view.references?.length ? (
+              <div className="mt-3 text-[12px] leading-relaxed text-ink-2">
+                <p className="cb-bold">참고 자료([배경] 출처)</p>
+                <ul className="mt-1 space-y-0.5">
+                  {view.references.map((ref) => (
+                    <li key={ref.url}>
+                      ·{" "}
+                      <a href={ref.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                        {ref.title}
+                      </a>{" "}
+                      ({ref.publisher}
+                      {ref.date ? `, ${ref.date}` : ""})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </article>
         </div>
       ) : (
@@ -339,13 +365,77 @@ function PeriodPicker({
   );
 }
 
+/**
+ * 문장 속 괄호 부분은 글자를 2pt 작게 (사용자 지시, 2026-12-01) — "소매판매 +3.0%(증가폭 확대)" 의 "(증가폭 확대)".
+ * 괄호가 겹친 경우는 바깥 괄호째 한 덩어리로 줄인다.
+ */
+function Parens({ text }: { text: string }) {
+  const parts: Array<{ text: string; paren: boolean }> = [];
+  let depth = 0;
+  let buffer = "";
+  for (const ch of text) {
+    if (ch === "(") {
+      if (depth === 0 && buffer) {
+        parts.push({ text: buffer, paren: false });
+        buffer = "";
+      }
+      depth += 1;
+      buffer += ch;
+    } else if (ch === ")" && depth > 0) {
+      buffer += ch;
+      depth -= 1;
+      if (depth === 0) {
+        parts.push({ text: buffer, paren: true });
+        buffer = "";
+      }
+    } else buffer += ch;
+  }
+  if (buffer) parts.push({ text: buffer, paren: false });
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.paren ? (
+          <span key={index} className="cb-paren">
+            <Numbers text={part.text} />
+          </span>
+        ) : (
+          <Numbers key={index} text={part.text} />
+        ),
+      )}
+    </>
+  );
+}
+
+/** 부호가 붙은 증감 수치("+3.0%" · "−0.6%" · "+2.4%p")를 굵게, 증가는 빨강·감소는 파랑으로 */
+const SIGNED = /([+△−-]\d[\d,]*(?:\.\d+)?%p?)/;
+function Numbers({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(SIGNED).map((piece, index) =>
+        index % 2 ? (
+          <span
+            key={index}
+            className={
+              piece.startsWith("+") ? "cb-num cb-num-up" : "cb-num cb-num-down"
+            }
+          >
+            {piece}
+          </span>
+        ) : (
+          <span key={index}>{piece}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 const sectionAnchor = (id: string) => `cb-sec-${id}`;
 const blockAnchor = (sectionId: string, index: number) =>
   `cb-blk-${sectionId}-${index}`;
 /** "식품 — 내식 · 외식" → "식품", "내식 — 음식료품 소매판매" → "내식" */
 const shortTitle = (title: string) =>
   title
-    .split(" — ")[0]
+    .split(/ [—:] /)[0]
     .replace(/\s*\([^)]*\)\s*$/, "")
     .trim();
 
@@ -407,24 +497,17 @@ function SideNav({ view }: { view: BriefView }) {
 function KeyMessage({ view }: { view: BriefView }) {
   return (
     <div className="cb-summary">
-      <p className="cb-bold text-[18px] leading-snug">
-        <span style={{ color: TAG }}>[주요 특징]</span> {view.headline}
+      <p className="cb-summary-label">주요 특징</p>
+      <p className="cb-summary-headline">
+        <Parens text={view.headline} />
       </p>
-      <ul className="mt-2 space-y-1">
+      <ul className="cb-summary-list">
         {view.bullets.map((bullet, index) => (
-          <li key={index} className="cb-line text-[15px]">
-            <span className="cb-bold" style={{ color: TAG }}>
-              ({bullet.tag})
-            </span>{" "}
-            {bullet.text}
-            {TONE_MARK[bullet.tone] ? (
-              <span
-                className="ml-1 text-[11px]"
-                style={{ color: TONE_COLOR[bullet.tone] }}
-              >
-                {TONE_MARK[bullet.tone]}
-              </span>
-            ) : null}
+          <li key={index} className="cb-summary-item">
+            <span className="cb-tag">{bullet.tag}</span>
+            <span className="cb-line">
+              <Parens text={bullet.text} />
+            </span>
           </li>
         ))}
       </ul>
@@ -436,12 +519,12 @@ function KeyMessage({ view }: { view: BriefView }) {
 function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
   if (!kpis.length) return null;
   return (
-    <div className="mt-4 grid grid-cols-1 rounded-lg border border-[#d9ebe6] bg-[#fbfdfc] sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
-      {kpis.map((kpi, index) => (
+    <div className="cb-kpis mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
+      {kpis.map((kpi) => (
         <div
           key={kpi.label}
-          className={`px-3 py-3 ${index ? "xl:border-l xl:border-line" : ""}`}
-          title={`${kpi.definition} — ${kpi.source}`}
+          className="cb-kpi"
+          title={`${kpi.definition} : ${kpi.source}`}
         >
           <div className="flex items-end gap-3">
             <div className="min-w-0 shrink-0">
@@ -462,7 +545,7 @@ function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
             </div>
           </div>
           {kpi.footnote ? (
-            <p className="mt-2 border-t border-dotted border-[#c5d6d1] pt-1.5 text-[11px] leading-relaxed text-ink-2">
+            <p className="mt-2 border-t border-dotted border-[#cfdbe8] pt-1.5 text-[11px] leading-relaxed text-ink-2">
               {kpi.footnote}
             </p>
           ) : null}
@@ -527,7 +610,7 @@ function MiniBars({
               x={x + barWidth / 2}
               y={value >= 0 ? barTop - 3 : barTop + barHeight + 9}
               textAnchor="middle"
-              fontSize={9}
+              fontSize={10}
               fontWeight={last ? 700 : 400}
               fill={INK}
             >
@@ -537,7 +620,7 @@ function MiniBars({
               x={x + barWidth / 2}
               y={height - 2}
               textAnchor="middle"
-              fontSize={8.5}
+              fontSize={9.5}
               fill="var(--ink-2)"
             >
               {periods[index]}
@@ -559,13 +642,25 @@ function SectionBlock({
   return (
     <section className="cb-anchor mt-7" id={sectionAnchor(section.id)}>
       <h3 className="cb-heading">
-        <span className="cb-number">{String(number).padStart(2, "0")}</span>
+        <span className={`cb-number cb-number-${(number - 1) % 3}`}>{String(number).padStart(2, "0")}</span>
         {section.title}
       </h3>
-      <p className="cb-bold cb-line mt-2 text-[15px]">
-        <span aria-hidden>⇨</span> {section.summary}
+      <p className="cb-section-summary">
+        <span aria-hidden>⇨</span> <Parens text={section.summary} />
       </p>
-      <div className="mt-1 divide-y divide-line">
+      {section.background?.length ? (
+        <ul className="cb-background">
+          {section.background.map((line, index) => (
+            <li key={index} className="cb-insight">
+              <span className="cb-tag cb-tag-sm">{index === 0 ? "배경" : ""}</span>
+              <span>
+                <Parens text={line} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-3 space-y-3">
         {section.blocks.map((block, index) => (
           <BlockRow
             key={block.title}
@@ -583,10 +678,10 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
   return (
     <div
       id={anchor}
-      className="cb-anchor grid grid-cols-1 gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
+      className="cb-anchor cb-block grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
     >
-      <div>
-        <h4 className="cb-bold text-[15px]">
+      <div className="cb-block-text">
+        <h4 className="cb-bold text-[16.5px]">
           <span
             className="mr-1.5 inline-block h-2 w-2 translate-y-[-1px] rounded-sm"
             style={{ background: ACCENT }}
@@ -600,16 +695,16 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
               key={metric.label}
               className={`min-w-[120px] flex-1 px-3 ${index ? "border-l border-line" : "pl-0"}`}
             >
-              <dt className="text-[11px] leading-tight text-ink-2">
+              <dt className="text-[12px] leading-tight text-ink-2">
                 {metric.label}
               </dt>
               <dd
-                className="cb-bold tabular text-[16px]"
+                className="cb-bold tabular text-[18px]"
                 style={{ color: TONE_COLOR[metric.tone] }}
               >
                 {metric.value}
                 {metric.sub ? (
-                  <span className="ml-1.5 text-[11px] font-normal text-ink-2">
+                  <span className="ml-1.5 text-[12px] font-normal text-ink-2">
                     {metric.sub}
                   </span>
                 ) : null}
@@ -619,10 +714,10 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
         </dl>
         <ul className="mt-2 space-y-1">
           {block.insights.map((insight, index) => (
-            <InsightLine key={index} insight={insight} />
+            <InsightLine key={index} insight={insight} lead={index === 0} />
           ))}
         </ul>
-        <p className="mt-2 text-[11px] text-muted">자료: {block.source}</p>
+        <p className="mt-2 text-[12px] text-muted">자료: {block.source}</p>
       </div>
       <div>
         {block.charts && block.charts.length > 1 ? (
@@ -640,22 +735,29 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
   );
 }
 
-function InsightLine({ insight }: { insight: BriefInsight }) {
+/** 해석 한 줄 — 첫 줄(최근 흐름)은 굵게, "읽는 법" 같은 안내 줄은 작고 옅게 */
+function InsightLine({
+  insight,
+  lead,
+}: {
+  insight: BriefInsight;
+  lead: boolean;
+}) {
+  const aside = insight.tag === "읽는 법";
   return (
-    <li className="cb-bullet text-[13.5px]">
-      <span className="cb-dot" aria-hidden />
-      <span className="cb-bold" style={{ color: TAG }}>
-        ({insight.tag})
-      </span>{" "}
-      {insight.text}
-      {TONE_MARK[insight.tone] ? (
-        <span
-          className="ml-1 text-[10px]"
-          style={{ color: TONE_COLOR[insight.tone] }}
-        >
-          {TONE_MARK[insight.tone]}
-        </span>
-      ) : null}
+    <li
+      className={
+        aside
+          ? "cb-insight cb-insight-aside"
+          : lead
+            ? "cb-insight cb-insight-lead"
+            : "cb-insight"
+      }
+    >
+      <span className="cb-tag cb-tag-sm">{insight.tag}</span>
+      <span>
+        <Parens text={insight.text} />
+      </span>
     </li>
   );
 }
@@ -747,7 +849,7 @@ function ComboChart({
 
   return (
     <figure>
-      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-2">
+      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] text-ink-2">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1">
             <span
@@ -838,7 +940,7 @@ function ComboChart({
               <text
                 x={labelX}
                 y={labelY[i]}
-                fontSize={9.5}
+                fontSize={10.5}
                 fontWeight={700}
                 fill={color}
               >
@@ -889,7 +991,7 @@ function ComboChart({
                     }
                     y={order % 2 ? 22 : 11}
                     textAnchor={anchor}
-                    fontSize={compact ? 8.5 : 9}
+                    fontSize={compact ? 9.5 : 10}
                     fontWeight={item.past ? 400 : 700}
                     fill={color}
                   >
@@ -916,7 +1018,7 @@ function ComboChart({
               x={cx(index)}
               y={value >= 0 ? barTop - 4 : barTop + barHeight + 10}
               textAnchor="middle"
-              fontSize={9.5}
+              fontSize={10.5}
               fontWeight={index === lastBar ? 700 : 400}
               fill={INK}
             >
@@ -931,7 +1033,7 @@ function ComboChart({
               x={cx(index)}
               y={height - 4}
               textAnchor="middle"
-              fontSize={9.5}
+              fontSize={10.5}
               fill="var(--ink-2)"
             >
               {label}
@@ -940,7 +1042,7 @@ function ComboChart({
         )}
       </svg>
       {compact ? (
-        <p className="text-[10.5px] text-muted">({chart.unit})</p>
+        <p className="text-[11.5px] text-muted">({chart.unit})</p>
       ) : null}
       {chart.provisional ? (
         <p className="text-[11px] text-muted">※ {chart.provisional}</p>
@@ -960,13 +1062,13 @@ function OthersTable({
   return (
     <section className="cb-anchor mt-7" id={sectionAnchor("others")}>
       <h3 className="cb-heading">
-        <span className="cb-number">{String(number).padStart(2, "0")}</span>그
+        <span className={`cb-number cb-number-${(number - 1) % 3}`}>{String(number).padStart(2, "0")}</span>그
         밖의 품목 · 업종
       </h3>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[720px] border-b-2 border-[#1f9e8c] text-[13px]">
+        <table className="w-full min-w-[720px] border-b-2 border-[#006ecd] text-[13px]">
           <thead>
-            <tr className="bg-[#eef8f5] text-left text-[12px]">
+            <tr className="bg-[#eef5fc] text-left text-[12px]">
               <th className="cb-bold px-3 py-1.5">구분</th>
               <th className="cb-bold px-2 py-1.5">품목 · 업종</th>
               <th className="cb-bold px-2 py-1.5 text-right">최근 (%)</th>
@@ -981,7 +1083,7 @@ function OthersTable({
             {rows.map((row, index) => (
               <tr
                 key={`${row.group}-${row.label}`}
-                className="border-b border-dotted border-[#c5d6d1] last:border-b-0"
+                className="border-b border-dotted border-[#cfdbe8] last:border-b-0"
               >
                 <td className="cb-bold px-3 py-1.5">
                   {index === 0 || rows[index - 1].group !== row.group

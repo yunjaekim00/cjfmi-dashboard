@@ -104,11 +104,13 @@ button {
  * 글은 짙은 남회색, 강조는 --cb-accent, 바탕은 옅은 민트. 차트의 최근 값 막대와 같은 색이다.
  */
 .cb {
-  --cb-ink: #1f2a37;
-  --cb-accent: #1f9e8c;
-  --cb-accent-deep: #0f766e;
-  --cb-tint: #eef8f5;
-  --cb-tint-line: #bfe3da;
+  --cb-ink: #111827;
+  --cb-accent: #006ecd;
+  --cb-red: #ef151e;
+  --cb-orange: #f8a600;
+  --cb-accent-deep: #00539b;
+  --cb-tint: #eef5fc;
+  --cb-tint-line: #bcd7f0;
   font-family:
     var(--font-cj-onlyone), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   font-weight: 300;
@@ -122,65 +124,431 @@ button {
   font-weight: 700;
 }
 
-/* 보고서 한 장 — 흰 바탕, 넉넉한 여백 */
+/* 보고서 한 장 — 흰 바탕, 둥근 모서리, 옅은 그림자. 위쪽 색 띠는 두지 않는다(참고한 화면과 닮아 보여 뺐다 — 사용자 지시, 2026-12-01) */
 .cb-sheet {
   background: #fff;
-  border: 1px solid #e2e8e6;
-  border-top: 4px solid var(--cb-accent);
-  border-radius: 6px;
-  padding: 24px 30px 24px;
+  border: 1px solid #e3e8ef;
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(31, 42, 55, 0.04),
+    0 12px 32px rgba(31, 42, 55, 0.06);
+  padding: 0 32px 28px;
+  overflow: hidden;
 }
 
-/* 제목 줄 — 굵은 밑줄 두 겹 */
-.cb-title {
+/* 머리 — 종이 위쪽을 가로지르는 옅은 그라데이션. 왼쪽에 제목, 오른쪽에 조회 정보 */
+.cb-hero {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 8px 24px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--cb-tint-line);
+  gap: 14px 24px;
+  margin: 0 -32px;
+  padding: 28px 32px 22px;
+  background:
+    radial-gradient(900px 220px at 0% 0%, rgba(0, 110, 205, 0.14), transparent 60%),
+    radial-gradient(700px 200px at 62% 0%, rgba(248, 166, 0, 0.13), transparent 60%),
+    radial-gradient(700px 200px at 100% 0%, rgba(239, 21, 30, 0.1), transparent 62%),
+    linear-gradient(180deg, #fbfdff 0%, #ffffff 100%);
+  border-bottom: 1px solid #e6ecf3;
 }
 
-/* 요약 상자 — 주간 모니터링의 요약 상자와 같은 회색 둥근 상자 */
-.cb-summary {
-  margin-top: 16px;
+.cb-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--cb-tint-line);
+  color: var(--cb-accent-deep);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.cb-kicker::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cb-accent);
+  box-shadow:
+    9px 0 0 var(--cb-red),
+    18px 0 0 var(--cb-orange);
+  margin-right: 18px;
+}
+
+.cb-hero-title {
+  margin-top: 10px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--cb-ink);
+}
+
+.cb-hero-basis {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.cb-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #e3e8ef;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.cb-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--cb-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 0.15s ease;
+}
+
+.cb-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--cb-accent);
+  color: var(--cb-accent-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cb-print:hover {
   background: var(--cb-tint);
-  border: 1.5px solid var(--cb-tint-line);
-  border-radius: 15px;
-  padding: 14px 22px 16px;
+}
+
+/*
+ * A3 인쇄 (사용자 지시, 2026-11-30) — 브리핑 종이(.cb-sheet)만 남기고, 카드·표가 쪽 사이에서 잘리지 않게 한다.
+ * 브리핑이 떠 있는 화면에서만 적용된다(html:has(.cb-sheet)) — 다른 탭의 인쇄에는 손대지 않는다.
+ */
+@page {
+  size: A3 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  html:has(.cb-sheet) *:not(:has(.cb-sheet)):not(.cb-sheet):not(.cb-sheet *) {
+    display: none !important;
+  }
+
+  html:has(.cb-sheet),
+  html:has(.cb-sheet) body {
+    background: #fff !important;
+  }
+
+  html:has(.cb-sheet) *:has(.cb-sheet) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+
+  .cb,
+  .cb * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .cb-sheet {
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .cb-hero {
+    margin: 0;
+    padding: 14px 18px 14px;
+    border-radius: 10px;
+  }
+
+  .cb-hero-meta .cb-refresh,
+  .cb-hero-meta .cb-print,
+  .cb-picker {
+    display: none !important;
+  }
+
+  /*
+   * 인쇄에서는 화면보다 좁은 폭(A3 세로가 약 785px)으로 배치돼 글과 차트가 한 단으로 풀리고 쪽수가 세 배로 늘었다(2026-11-30 확인).
+   * 그래서 화면 폭 조건(lg·xl)에 기대지 않고 두 단 배치를 못박고, 전체를 0.75배로 줄여 화면과 같은 폭(약 1047px)으로 앉힌다.
+   */
+  .cb-sheet {
+    zoom: 0.75;
+  }
+
+  .cb-block {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr) !important;
+  }
+
+  .cb-block-text {
+    padding-right: 24px;
+    border-right: 1.5px solid #d5deea;
+  }
+
+  /* 지표 카드는 한 줄로 */
+  .cb-kpis {
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    grid-template-columns: none;
+  }
+
+  /* 쪽 나눔 — 상자·카드·표의 줄은 통째로 다음 쪽으로, 제목과 요약은 바로 아래 내용과 붙여 둔다 */
+  .cb-summary,
+  .cb-kpi,
+  .cb-block,
+  .cb-background,
+  .cb tr,
+  .cb svg {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .cb-heading,
+  .cb-section-summary,
+  .cb-background {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .cb-anchor {
+    scroll-margin-top: 0;
+  }
+}
+
+.cb-refresh:hover {
+  background: var(--cb-accent-deep);
+}
+
+.cb-refresh:disabled {
+  opacity: 0.6;
+}
+
+/*
+ * 또렷하게 (사용자 지시, 2026-12-01: "흐리멍텅해서 특징이 한눈에 안 보인다, 지저분하다")
+ *   글은 짙게, 보조 글씨도 회색을 한 단계 진하게 · 증감 수치는 굵고 색으로 · 꼬리표는 테두리 없는 굵은 글씨
+ *   상자·점선·알약 같은 장식은 줄이고, 블록마다 첫 줄(최근 흐름)만 굵게 해서 눈이 먼저 가게 한다
+ */
+.cb .text-ink-2 {
+  color: #374151;
+}
+
+.cb .text-muted {
+  color: #6b7280;
+}
+
+/* 증감 수치 */
+.cb-num {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cb-num-up {
+  color: var(--up);
+}
+
+.cb-num-down {
+  color: var(--down);
+}
+
+/* 요약 상자 — 딱지 · 큰 문장 · 꼬리표가 줄 맞춰 선 목록 */
+.cb-summary {
+  margin-top: 20px;
+  background: #f4f8fd;
+  border: 2px solid #7fb0e0;
+  border-radius: 16px;
+  padding: 20px 26px 20px;
+}
+
+.cb-summary-label {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--cb-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cb-summary-headline {
+  margin-top: 10px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  color: var(--cb-ink);
+}
+
+.cb-summary-list {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #d3e2f2;
+  display: grid;
+  gap: 8px;
+}
+
+.cb-summary-item {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--cb-ink);
+}
+
+/* 문장 속 괄호 부분 — 본문보다 2pt 작게 */
+.cb-paren {
+  font-size: calc(1em - 2pt);
+}
+
+/* 꼬리표 — 테두리 없는 굵은 글씨 */
+.cb-tag {
+  justify-self: start;
+  color: var(--cb-accent-deep);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cb-tag-sm {
+  font-size: 14px;
 }
 
 .cb-line {
-  line-height: 1.75;
+  line-height: 1.7;
 }
 
-/* 구간 머리 — 번호 + 굵은 밑줄 */
+/* 지표 카드 */
+/* 왼쪽 문구 상자 — 블록마다 글을 한 상자에 모아 화면이 흩어져 보이지 않게 한다. 테두리는 조금 굵게(사용자 지시, 2026-12-01) */
+/*
+ * 블록 카드 — 글(왼쪽)과 차트(오른쪽)를 굵은 테두리의 카드 한 장에 담는다. 테두리가 가늘면 화면이 어수선해 보인다는 지적에 따라
+ * 2px 의 또렷한 선으로 묶고, 글과 차트 사이에는 세로 구분선 하나만 둔다 (사용자 지시, 2026-12-01).
+ */
+.cb-block {
+  background: #fff;
+  border: 2px solid #9fb2c8;
+  border-radius: 14px;
+  padding: 16px 20px 14px;
+}
+
+@media (min-width: 1024px) {
+  .cb-block-text {
+    padding-right: 24px;
+    border-right: 1.5px solid #d5deea;
+  }
+}
+
+.cb-kpi {
+  background: #fff;
+  border: 2px solid #9fb2c8;
+  border-radius: 14px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 1px 2px rgba(31, 42, 55, 0.03);
+}
+
+/* 구간 요약 한 줄 — 그 구간에서 가장 먼저 읽을 문장 */
+.cb-section-summary {
+  margin-top: 14px;
+  font-size: 17.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--cb-accent-deep);
+}
+
+/* 구간 배경 — ⇨ 요약 아래, 왜 그렇게 움직였는지(정부 발표·언론 보도) */
+.cb-background {
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--cb-orange);
+  background: #fffaf0;
+  border-radius: 0 10px 10px 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* 해석 한 줄 — 꼬리표 + 문장 */
+.cb-insight {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--cb-ink);
+}
+
+.cb-insight-lead {
+  font-weight: 700;
+}
+
+.cb-insight-aside {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.cb-insight-aside .cb-tag {
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 구간 머리 — 둥근 번호와 제목, 옅은 밑줄 위에 짧은 강조 막대 */
 .cb-heading {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 18px;
+  font-size: 21px;
   font-weight: 700;
-  padding-bottom: 6px;
-  border-bottom: 2px solid var(--cb-accent);
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--cb-ink);
 }
 
 .cb-number {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
   background: var(--cb-accent);
   color: #fff;
-  border-radius: 4px;
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
 
 /* 왼쪽 바로가기 + 보고서 — 넓은 화면에서는 두 칸, 좁으면 바로가기가 위로 */
+.cb-number-1 {
+  background: var(--cb-red);
+}
+
+.cb-number-2 {
+  background: var(--cb-orange);
+}
+
 .cb-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -197,7 +565,7 @@ button {
 
 .cb-nav {
   background: #fff;
-  border: 1px solid #e2e8e6;
+  border: 2px solid #9fb2c8;
   border-radius: 6px;
   padding: 10px 10px 12px;
 }
@@ -328,7 +696,7 @@ button {
   background: #fff;
   border: 1px solid var(--cb-tint-line);
   border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 83, 155, 0.14);
 }
 
 .cb-picker-item {
@@ -360,7 +728,7 @@ button {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(31, 158, 140, 0.14);
+  background: rgba(0, 110, 205, 0.12);
   color: var(--cb-accent-deep);
 }
 
