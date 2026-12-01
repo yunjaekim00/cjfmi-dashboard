@@ -52,6 +52,8 @@ fonts/*.zip
 fonts/CJ_ONLYONE_FONT/*
 !fonts/CJ_ONLYONE_FONT/CJ_ONLYONE_300.ttf
 !fonts/CJ_ONLYONE_FONT/CJ_ONLYONE_400.ttf
+# 600: 국내 소비동향 브리핑의 제목 서체 (app/layout.tsx 가 읽는다 — 없으면 배포 빌드가 실패한다)
+!fonts/CJ_ONLYONE_FONT/CJ_ONLYONE_600.ttf
 
 # Claude Code 개인 설정 (프로젝트 스킬 .claude/skills/ 는 올린다)
 .claude/settings.local.json
