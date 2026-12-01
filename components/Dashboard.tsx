@@ -3,6 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { ConsumptionPanel } from "@/components/ConsumptionPanel";
+import { HouseholdReport } from "@/components/HouseholdReport";
 import { IndicatorCard } from "@/components/IndicatorCard";
 import { LiveStatus } from "@/components/LiveStatus";
 import { SeriesChart } from "@/components/SeriesChart";
@@ -17,7 +18,9 @@ import type { DashboardData } from "@/lib/types";
 
 /** 주소의 ?tab=weekly 같은 값. 서버에는 주소가 없으므로 그때는 null — 하이드레이션 뒤 브라우저 값으로 바뀐다. */
 function readRequestedTab(): TabId | null {
-  const requested = new URLSearchParams(window.location.search).get("tab");
+  const params = new URLSearchParams(window.location.search);
+  // 예전 주소(?view=household)도 가계동향조사 탭으로 보낸다
+  const requested = params.get("tab") ?? (params.get("view") === "household" ? "household" : null);
   return TABS.find((item) => item.id === requested)?.id ?? null;
 }
 
@@ -132,6 +135,8 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
         {tab === "consumption" ? (
           <ConsumptionPanel state={consumption.state} onReload={consumption.reload} />
         ) : null}
+
+        {tab === "household" ? <HouseholdReport /> : null}
 
         {charts.length ? (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">

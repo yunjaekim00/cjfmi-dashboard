@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
    */
   outputFileTracingIncludes: {
     "/api/weekly": ["./data/**/*"],
+    // 가계동향조사 분기 분석(data/household/YYYYQn.json)
+    "/api/household": ["./data/household/**/*"],
     "/api/weekly/xlsx": ["./data/**/*"],
     // 워드 보고서는 양식 파일도 fs 로 읽는다
     "/api/weekly/docx": ["./data/**/*", "./documents/weekly-report-template.docx"],

@@ -61,6 +61,7 @@ const IND: Record<string, Indicator> = {
   "retail.clothing": { name: "의복", src: { kind: "retail", code: "G21" } },
   "retail.clothing.real": { name: "의복(불변)", src: { kind: "retail", code: "G21", real: true } },
   "retail.shoesbags": { name: "신발 및 가방", src: { kind: "retail", code: "G22" } },
+  "retail.shoesbags.real": { name: "신발 및 가방(불변)", src: { kind: "retail", code: "G22", real: true } },
   "retail.shoes": { name: "신발", src: { kind: "retail", code: "G221" } },
   "retail.bags": { name: "가방", src: { kind: "retail", code: "G222" } },
   "retail.hobby": { name: "오락·취미·경기용품", src: { kind: "retail", code: "G23" } },
@@ -79,18 +80,23 @@ const IND: Record<string, Indicator> = {
   "service.restaurant": { name: "음식점업", src: { kind: "service", code: "I51ADBA" } },
   "service.bar": { name: "주점·비알콜음료점업", src: { kind: "service", code: "I51ADBB" } },
   "service.lodging": { name: "숙박업", src: { kind: "service", code: "I51ADA" } },
+  "service.lodging.real": { name: "숙박업(불변)", src: { kind: "service", code: "I51ADA", real: true } },
   "service.leisure": { name: "예술·스포츠·여가", src: { kind: "service", code: "I51AL" } },
+  "service.leisure.real": { name: "예술·스포츠·여가(불변)", src: { kind: "service", code: "I51AL", real: true } },
   "service.arts": { name: "창작·예술·여가", src: { kind: "service", code: "I51ALA" } },
   "service.sports": { name: "스포츠", src: { kind: "service", code: "I51ALBA" } },
   "service.amusement": { name: "유원지·기타 오락", src: { kind: "service", code: "I51ALBB" } },
   "service.cinema": { name: "영화·영상 제작·배급·상영", src: { kind: "service", code: "I51AEFA" } },
+  "service.cinema.real": { name: "영화·영상 제작·배급·상영(불변)", src: { kind: "service", code: "I51AEFA", real: true } },
   // 극장 관객수 (사용자 지시, 2026-11-30) — 전년동기대비는 관객 수·매출액 자체의 증감률
   "cinema.total": { name: "극장 관객수", src: { kind: "cinema", field: "admissions" } },
   "cinema.korean": { name: "한국영화 관객수", src: { kind: "cinema", field: "koreanAdmissions" } },
   "cinema.sales": { name: "극장 매출액", src: { kind: "cinema", field: "sales" } },
   "service.travel": { name: "여행사·여행보조", src: { kind: "service", code: "I51AIBB" } },
+  "service.travel.real": { name: "여행사·여행보조(불변)", src: { kind: "service", code: "I51AIBB", real: true } },
   "service.airpax": { name: "항공 여객 운송", src: { kind: "service", code: "I51ACCA" } },
   "service.beauty": { name: "미용·욕탕", src: { kind: "service", code: "I51AMCA" } },
+  "service.beauty.real": { name: "미용·욕탕(불변)", src: { kind: "service", code: "I51AMCA", real: true } },
   "service.trade": { name: "도매 및 소매업", src: { kind: "service", code: "I51AB" } },
   "service.nonstore": { name: "무점포 소매업", src: { kind: "service", code: "I51ABCI" } },
   "service.health": { name: "보건·사회복지", src: { kind: "service", code: "I51AK" } },
@@ -189,6 +195,14 @@ WEEKLY_NAMES["wk.cinema.total.ma4"] = "극장 관객수 4주 평균";
 WEEKLY_NAMES["wk.cinema.sales"] = "극장 매출액";
 
 const nameOf = (key: string): string => IND[key]?.name ?? WEEKLY_NAMES[key] ?? CSI[key]?.name ?? key;
+/**
+ * 수치 칸·차트 범례에 쓰는 이름 — 경상인지 불변인지 카드 실적인지 분명히 한다 (사용자 지시, 2026-12-01).
+ * 소매판매액지수·서비스업생산지수의 경상 계열에는 "(경상)"을 붙인다. 불변은 이름에 "(불변)", 카드는 "(카드)"가 이미 있다.
+ */
+const labelOf = (key: string): string => {
+  const src = IND[key]?.src;
+  return src && (src.kind === "retail" || src.kind === "service") && !("real" in src && src.real) ? `${nameOf(key)}(경상)` : nameOf(key);
+};
 
 const SRC_WEEKLY_CARD = "국가데이터처 나우캐스트 신용카드 이용금액(신한카드) — 52주 전 같은 주 대비";
 const SRC_WEEKLY_MERCHANT = "국가데이터처 나우캐스트 가맹점 카드매출액(신한카드·한국정보통신) — 52주 전 같은 주 대비";
@@ -268,6 +282,8 @@ type BlockSpec = {
   csi?: string;
   /** 수치 칸의 순서를 따로 정할 때 (왼쪽부터) — 없으면 주 지표 · 불변 · 세부 · 선 순서로 네 칸 */
   metricOrder?: string[];
+  /** 수치 칸에 공식 통계의 달과 그 뒤의 최근 달을 둘 다 적는다 (극장 관객수) */
+  bothPeriods?: boolean;
   /** 주간 브리핑 전용 — 주간 차트 옆에 나란히 놓는 월간환산 차트(primary 와 lines 모두 선, 월간 전년동월비) */
   monthly?: { primary: string; lines: string[] };
 };
@@ -335,8 +351,9 @@ function sections(mode: Mode): SectionSpec[] {
       id: "beauty",
       title: "뷰티",
       blocks: [
-        { title: "화장품 소매판매", source: SRC_RETAIL, primary: "retail.cosmetics", lines: ["retail.total"], real: "retail.cosmetics.real" },
-        { title: "미용 서비스 — 미용·욕탕업", source: SRC_SERVICE, primary: "service.beauty", lines: ["service.total"] },
+        // 화장품·미용은 경상과 불변만 — 견주던 소매판매·서비스업생산 총지수는 뺐다 (사용자 지시, 2026-12-01)
+        { title: "화장품 소매판매", source: SRC_RETAIL, primary: "retail.cosmetics", lines: ["retail.cosmetics.real"], real: "retail.cosmetics.real" },
+        { title: "미용 서비스 — 미용·욕탕업", source: SRC_SERVICE, primary: "service.beauty", lines: ["service.beauty.real"], real: "service.beauty.real" },
         ...(q ? [{ title: "가계 개인미용·기타 지출 (국민계정)", source: SRC_NA, primary: "na.beauty" }] : []),
       ],
     },
@@ -345,7 +362,14 @@ function sections(mode: Mode): SectionSpec[] {
       title: "패션",
       blocks: [
         { title: "의복 소매판매", source: SRC_RETAIL, primary: "retail.clothing", lines: ["card.fashion"], card: "card.fashion", real: "retail.clothing.real", csi: "csi.clothing" },
-        { title: "신발 및 가방 소매판매", source: SRC_RETAIL, primary: "retail.shoesbags", lines: ["retail.clothing"], details: ["retail.shoes", "retail.bags"] },
+        {
+          title: "신발 및 가방 소매판매",
+          source: SRC_RETAIL,
+          primary: "retail.shoesbags",
+          lines: ["retail.shoesbags.real", "retail.clothing"],
+          details: ["retail.shoes", "retail.bags"],
+          real: "retail.shoesbags.real",
+        },
         ...(q ? [{ title: "가계 의류·신발 지출 (국민계정)", source: SRC_NA, primary: "na.fashion" }] : []),
       ],
     },
@@ -357,9 +381,11 @@ function sections(mode: Mode): SectionSpec[] {
           title: "문화·여가 — 예술·스포츠·여가 서비스업",
           source: SRC_SERVICE,
           primary: "service.leisure",
-          lines: ["card.leisure"],
+          lines: ["service.leisure.real", "card.leisure"],
           details: ["service.arts", "service.sports", "service.amusement"],
+          metricOrder: ["service.leisure", "service.leisure.real", "service.arts", "service.sports", "service.amusement"],
           card: "card.leisure",
+          real: "service.leisure.real",
           csi: "csi.culture",
         },
         {
@@ -368,10 +394,35 @@ function sections(mode: Mode): SectionSpec[] {
           primary: "cinema.total",
           lines: ["cinema.sales"],
           details: ["cinema.korean", "cinema.sales"],
+          // 공식 통계의 달(브리핑이 다루는 달)과 그 뒤에 이미 나온 달을 나란히 — 10월 브리핑이면 10월 실적과 11월 값 (사용자 지시, 2026-12-01)
+          metricOrder: ["cinema.total", "cinema.sales"],
+          bothPeriods: true,
         },
-        { title: "극장·콘텐츠 — 영화·영상 제작·배급·상영업", source: SRC_SERVICE, primary: "service.cinema", lines: ["cinema.total"] },
-        { title: "여행 — 여행사·여행보조 서비스업", source: SRC_SERVICE, primary: "service.travel", lines: ["service.airpax"], details: ["service.airpax"], csi: "csi.travel" },
-        { title: "숙박 — 숙박업", source: SRC_SERVICE, primary: "service.lodging", lines: ["card.lodging"], card: "card.lodging" },
+        {
+          title: "극장·콘텐츠 — 영화·영상 제작·배급·상영업",
+          source: SRC_SERVICE,
+          primary: "service.cinema",
+          lines: ["service.cinema.real", "cinema.total"],
+          real: "service.cinema.real",
+        },
+        {
+          title: "여행 — 여행사·여행보조 서비스업",
+          source: SRC_SERVICE,
+          primary: "service.travel",
+          lines: ["service.travel.real", "service.airpax"],
+          details: ["service.airpax"],
+          metricOrder: ["service.travel", "service.travel.real", "service.airpax"],
+          real: "service.travel.real",
+          csi: "csi.travel",
+        },
+        {
+          title: "숙박 — 숙박업",
+          source: SRC_SERVICE,
+          primary: "service.lodging",
+          lines: ["service.lodging.real", "card.lodging"],
+          card: "card.lodging",
+          real: "service.lodging.real",
+        },
         ...(q ? [{ title: "가계 오락·스포츠·문화 지출 (국민계정)", source: SRC_NA, primary: "na.leisure", lines: ["na.dining"] }] : []),
       ],
     },
@@ -938,14 +989,29 @@ function blockOf(spec: BlockSpec, ctx: Ctx, full = false): BriefBlock | null {
   // 수치 칸 — 주 지표 + 선·세부 항목(최대 4칸)
   const metricKeys = spec.metricOrder ?? [spec.primary, ...new Set([...(spec.real ? [spec.real] : []), ...(spec.details ?? []), ...(spec.lines ?? [])])].slice(0, 4);
   const metrics: BriefMetric[] = [];
+  // 공식 통계(소매판매·서비스업생산)가 나온 마지막 기간 — 브리핑이 다루는 기간
+  const official = (get("retail.total").at(-1) ?? get("service.total").at(-1))?.p;
   for (const key of metricKeys) {
     const series = get(key);
     const at = series.at(-1);
     if (!at) continue;
+    if (spec.bothPeriods && official && at.p > official) {
+      const index = series.findIndex((x) => x.p === official);
+      if (index >= 0) {
+        const base = series[index];
+        const earlier = series[index - 1];
+        metrics.push({
+          label: `${labelOf(key)} · ${words.periodText(base.p)}`,
+          value: fmt(base.v),
+          sub: earlier ? `${words.prev} ${fmt(earlier.v)}` : undefined,
+          tone: toneOf(base.v),
+        });
+      }
+    }
     const before = series.at(-2);
     const mark = ctx.provisional.get(key)?.p === at.p ? " 잠정" : "";
     metrics.push({
-      label: `${nameOf(key)} · ${words.periodText(at.p)}${mark}`,
+      label: `${labelOf(key)} · ${words.periodText(at.p)}${mark}`,
       value: fmt(at.v),
       sub: before ? `${words.prev} ${fmt(before.v)}` : undefined,
       tone: toneOf(at.v),
@@ -994,7 +1060,7 @@ function eventsFor(periods: string[], mode: Mode): NonNullable<BriefChart["event
   return out.filter((event) => !event.past || !current.has(`${event.index}:${event.label.replace(/^전년 /, "")}`)).sort((a, b) => a.index - b.index);
 }
 
-function chartOf(spec: BlockSpec, ctx: Ctx): BriefChart {
+function chartOf(spec: BlockSpec, ctx: Ctx, plain = false): BriefChart {
   const { words, get } = ctx;
   const count = ctx.mode === "quarterly" ? 9 : 13;
   const keys = [spec.primary, ...(spec.lines ?? [])];
@@ -1007,12 +1073,22 @@ function chartOf(spec: BlockSpec, ctx: Ctx): BriefChart {
   const provisional = keys.map((key) => ctx.provisional.get(key)).find((item) => item && item.p === periods.at(-1));
   // 같은 지표의 경상과 불변을 함께 그리는 차트 — 둘 다 선으로 그려 추이를 견주기 쉽게 하고, 범례에 "(경상)"·"(불변)"을 밝힌다 (사용자 지시, 2026-11-30)
   const withReal = Boolean(spec.real && (spec.lines ?? []).includes(spec.real) && get(spec.real).length);
+  // 범례 — 경상·불변·카드를 밝힌 이름. 주간 브리핑의 월간환산 차트는 범례를 따로 붙이므로 이름 그대로(plain)
+  const label = plain ? nameOf : labelOf;
+  // 카드 실적과 공식 통계(소매판매·서비스업생산)를 함께 그리는 차트는 모두 선 (사용자 지시, 2026-12-01 — 카드 막대 안을 거쳐 최종 결정).
+  // 공식 통계를 첫 계열(bar)로 둔다: 화면이 첫 계열이 끝난 뒤의 구간을 점선으로 그리므로, 공식 통계가 아직 없는 달의 카드 선이 점선이 된다.
+  // 주간 브리핑의 월간환산 차트(plain)는 따로 다룬다.
+  const cardKey = plain ? undefined : keys.find((key) => key.startsWith("card.") && get(key).length);
+  const officialKey = cardKey ? keys.find((key) => key !== cardKey && get(key).length) : undefined;
+  const barKey = officialKey ?? spec.primary;
+  const lineKeys = keys.filter((key) => key !== barKey && get(key).length);
   return {
     unit: "%, YoY",
     periods: periods.map(words.chartLabel),
-    ...(withReal ? { allLines: true } : {}),
-    bar: { label: withReal ? `${nameOf(spec.primary)}(경상)` : nameOf(spec.primary), values: valuesOf(spec.primary) },
-    lines: (spec.lines ?? []).filter((key) => get(key).length).map((key) => ({ label: nameOf(key), values: valuesOf(key) })),
+    ...(withReal || cardKey ? { allLines: true } : {}),
+    ...(cardKey ? { cardMuted: true } : {}),
+    bar: { label: label(barKey), values: valuesOf(barKey) },
+    lines: lineKeys.map((key) => ({ label: label(key), values: valuesOf(key) })),
     events: eventsFor(periods, ctx.mode),
     ...(provisional ? { provisional: `${words.periodText(provisional.p)} 카드 지표는 ${provisional.weeks}주치 잠정(52주 전 같은 주 대비)` } : {}),
   };
@@ -1187,8 +1263,9 @@ function viewOf(
     const mark = provisional.get("card.total")?.p === cardAhead.p ? `(${provisional.get("card.total")!.weeks}주 잠정)` : "";
     if (base) {
       bullets.push({
-        tag: "카드 속보",
-        text: `공식 통계 이후인 ${words.periodText(cardAhead.p)} 카드 이용금액은 ${fmt(cardAhead.v)}${mark}로 ${words.periodText(base.p)}(${fmt(base.v)})보다 ${moveOf(cardAhead.v, base.v).text}`,
+        // 꼬리표는 "11월 전망(신용카드 기준)" 꼴 (사용자 지시, 2026-12-01: "카드 속보"를 바꿨다)
+        tag: `${words.periodText(cardAhead.p)} 전망(신용카드 기준)`,
+        text: `카드 이용금액은 ${fmt(cardAhead.v)}${mark}로 ${words.periodText(base.p)}(${fmt(base.v)})보다 ${moveOf(cardAhead.v, base.v).text}`,
         tone: moveOf(cardAhead.v, base.v).tone,
       });
     }
@@ -1217,9 +1294,11 @@ function viewOf(
       definition: "100 = 장기평균. 막대는 기준선 100 대비 차(p)",
     });
     const tone = toneOf(change);
+    const anchorCcsi = ccsi.find((x) => x.p === anchor.p);
     bullets.push({
       tag: "소비심리",
-      text: `소비자심리지수는 ${words.periodText(at.p)} ${levelRo(at.v)} ${words.prev}보다 ${Math.abs(change) < 0.05 ? "보합" : `${fmtAbsPoint(change)} ${change > 0 ? "상승" : "하락"}`}, 기준선 100 ${at.v >= 100 ? "상회" : "하회"}`,
+      // 브리핑이 다루는 기간의 값도 함께 적는다 — 10월 브리핑이면 10월과 11월 (사용자 지시, 2026-12-01)
+      text: `소비자심리지수는 ${anchorCcsi && anchorCcsi.p < at.p ? `${words.periodText(anchorCcsi.p)} ${fmtLevel(anchorCcsi.v)}, ` : ""}${words.periodText(at.p)} ${levelRo(at.v)} ${words.prev}보다 ${Math.abs(change) < 0.05 ? "보합" : `${fmtAbsPoint(change)} ${change > 0 ? "상승" : "하락"}`}, 기준선 100 ${at.v >= 100 ? "상회" : "하회"}`,
       tone,
     });
   }
@@ -1728,7 +1807,7 @@ function contextSectionOf(weeks: WeekContext[], ctx: Ctx, prices: PriceWeek[] = 
  * 월간·분기 소비 여건 — 주간 브리핑의 여건 구간과 같은 뜻(사용자 지시, 2026-11-30). 수준 지표 묶음(levels)에 "ctx.*" 로 넣어 둔다
  * (지난 기간 화면을 만들 때 그 기간까지로 잘리도록).
  *   날씨: 5대 도시 평균 — 평균기온(ctx.temp) · 전년 같은 때와의 차(ctx.tempDiff) · 비·눈 온 날(ctx.wet) · 그 전년 차(ctx.wetDiff)
- *   물가: 소비자물가 전년동기비 — 총지수(ctx.cpi) · 농축수산물(ctx.cpiAgri) · 외식(ctx.cpiDining)  [ECOS 901Y010]
+ *   물가: 소비자물가 전년동기비 — 총지수(ctx.cpi) · 농축수산물(ctx.cpiAgri) · 가공식품(ctx.cpiProcessed) · 외식(ctx.cpiDining)  [ECOS 901Y010]
  *   금융: KOSPI 기간 말 종가의 전기 대비 변동률(ctx.kospi) · 원/달러 환율 기간 평균의 전기 대비 변동률(ctx.usdkrw)
  */
 async function loadPeriodContext(): Promise<{ monthly: Record<string, Level>; quarterly: Record<string, Level>; notes: string[] }> {
@@ -1792,6 +1871,8 @@ async function loadPeriodContext(): Promise<{ monthly: Record<string, Level>; qu
     const items: Array<[string, string]> = [
       ["ctx.cpi", "00"],
       ["ctx.cpiAgri", "211"],
+      // 가공식품 — ECOS 901Y010 항목 2121 (StatisticItemList 로 확인, 2026-12-01)
+      ["ctx.cpiProcessed", "2121"],
       ["ctx.cpiDining", "2231"],
     ];
     await Promise.all(
@@ -1867,7 +1948,7 @@ function periodContextSectionOf(ctx: Ctx, anchor: string): { section: BriefSecti
   };
   const retailLine = (periods: string[]) => {
     const byP = new Map(ctx.get("retail.total").map((x) => [x.p, x.v]));
-    return { label: "소매판매(%, YoY)", values: periods.map((p) => byP.get(p) ?? null) };
+    return { label: "소매판매(경상, %, YoY)", values: periods.map((p) => byP.get(p) ?? null) };
   };
   const blocks: BriefBlock[] = [];
   const summary: string[] = [];
@@ -1949,6 +2030,16 @@ function periodContextSectionOf(ctx: Ctx, anchor: string): { section: BriefSecti
         tag: "농축수산물",
         text: `농축수산물 물가는 ${fmt(agri.v)}${agriBefore ? `로 ${words.prev}(${fmt(agriBefore.v)})보다 ${moveOf(agri.v, agriBefore.v).text}` : ""}`,
         tone: agriBefore ? moveOf(agri.v, agriBefore.v).tone : "flat",
+      });
+    }
+    const processed = upTo("ctx.cpiProcessed").find((x) => x.p === at.p);
+    const processedBefore = upTo("ctx.cpiProcessed").find((x) => x.p === before.p);
+    if (processed) {
+      metrics.push({ label: "가공식품", value: fmt(processed.v), sub: processedBefore ? `${words.prev} ${fmt(processedBefore.v)}` : undefined, tone: toneOf(processed.v) });
+      insights.push({
+        tag: "가공식품",
+        text: `가공식품 물가는 ${fmt(processed.v)}${processedBefore ? `로 ${words.prev}(${fmt(processedBefore.v)})보다 ${moveOf(processed.v, processedBefore.v).text}` : ""}`,
+        tone: processedBefore ? moveOf(processed.v, processedBefore.v).tone : "flat",
       });
     }
     if (dining) {
@@ -2079,7 +2170,7 @@ function weeklyViewOf(
       for (const block of section.blocks) {
         const spec = sectionSpec?.blocks.find((item) => item.title === block.title);
         if (!spec?.monthly || monthlyCtx.get(spec.monthly.primary).length < 2) continue;
-        const monthlyChart = chartOf({ title: spec.title, source: spec.source, ...spec.monthly }, monthlyCtx);
+        const monthlyChart = chartOf({ title: spec.title, source: spec.source, ...spec.monthly }, monthlyCtx, true);
         // 폭이 절반이라 사건 이름표는 명절만 — 지원금·소비쿠폰까지 적으면 이름표끼리 겹친다(옆의 주간 차트에는 다 있다)
         // 추이를 견주기 쉽게 모두 선으로 (사용자 지시, 2026-11-30) — 공식 통계가 아직 없는 최근 달은 화면이 카드 선을 점선으로 그린다
         monthlyChart.allLines = true;

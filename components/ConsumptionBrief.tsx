@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { StatusNotice } from "@/components/StatusNotice";
 import type {
@@ -90,11 +90,21 @@ const ACCENT = "#006ecd";
 /* 막대는 밝게 — 어둡다는 지적(사용자, 2026-11-30)에 따라 연회색 막대에 최근 값만 청록으로 */
 /* 회색 막대와 짙은 파랑이 어둡다는 지적(사용자, 2026-12-01)에 따라 막대는 옅은 하늘색, 최근 값 막대는 밝은 파랑으로 */
 const BAR = "#cfe4f9";
-const BAR_LAST = "#006ecd";
 /** 최근 값 막대 — 선·글씨의 파랑(BAR_LAST)보다 한 단계 밝게 */
 const BAR_NOW = "#2f97f2";
 const AXIS = "#9ca3af";
 const LINE_COLORS = ["#ff8a00", "#ef151e", "#6b7280"];
+/**
+ * 카드 실적은 모든 차트에서 파랑 하나로 통일한다 (사용자 지시, 2026-12-01) — 막대면 옅은 파랑(최근 값은 밝은 파랑), 선이면 진한 파랑.
+ * 카드가 아닌 막대는 청록, 카드가 아닌 선은 주황 · 빨강 · 회색 순서. 그래서 파랑이 보이면 언제나 카드다.
+ */
+const CARD_LINE = "#006ecd";
+const CARD_LIGHT = "#7db9ee";
+/* 월간·분기 브리핑의 주인공 — 소매판매·서비스업생산의 경상 지수 선. 주황보다 진한 파랑으로 (사용자 지시, 2026-12-01) */
+const OFFICIAL_MAIN = "#0000FF";
+const OTHER_BAR = "#bfe5dc";
+const OTHER_BAR_NOW = "#22a38f";
+const isCardLabel = (label: string) => /^카드 이용금액|\(카드\)/.test(label);
 /** 주인공이 아닌 선 — 주간 브리핑에서 카드 지표와 견주는 지표 */
 const MUTED_LINE = "#8a94a3";
 /** 주인공 막대 — 연회색 대신 옅은 파랑(최근 값은 그대로 진한 파랑) */
@@ -124,11 +134,45 @@ const MODE_LABEL: Record<BriefMode, string> = {
   quarterly: "분기",
 };
 
-export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
+/**
+ * raw · onRaw · rawContent — 종이 안의 "브리핑 | 원자료" 전환 (사용자 지시, 2026-12-01: 가계동향조사의 "요약 | 원자료"와 같은 형태로).
+ * 원자료 화면(표·그래프)은 ConsumptionPanel 이 만들어 rawContent 로 넘긴다. 원자료를 볼 때는 바로가기와 브리핑 본문을 빼고 그 자리에 놓는다.
+ */
+export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mode: BriefMode; raw?: boolean; onRaw?: (raw: boolean) => void; rawContent?: ReactNode }) {
   const { state, reload } = useBrief();
+  const toggle = onRaw ? (
+    <nav className="cb-view-toggle flex items-center gap-1 rounded-lg bg-[#eef2f7] p-1" role="tablist" aria-label="보기">
+      {(
+        [
+          [false, "브리핑"],
+          [true, "원자료"],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={label}
+          type="button"
+          role="tab"
+          aria-selected={raw === value}
+          onClick={() => onRaw(value)}
+          className={["rounded-md px-4 py-1 text-[15px] transition-colors", raw === value ? "bg-white font-bold text-ink shadow-[0_1px_2px_rgba(0,0,0,0.1)]" : "text-ink-2 hover:text-ink"].join(" ")}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  ) : null;
   // 달·분기 버튼으로 고른 기간 — 고르지 않았으면 가장 최근 기간
   const [picked, setPicked] = useState<Partial<Record<BriefMode, string>>>({});
 
+  // 브리핑을 아직 못 받았어도 원자료는 볼 수 있게 — 종이 없이 전환 버튼과 원자료만
+  if (!state.data && raw) {
+    return (
+      <div className="cb space-y-4">
+        {toggle}
+        {rawContent}
+      </div>
+    );
+  }
   if (!state.data) {
     if (state.status === "error") {
       return (
@@ -197,13 +241,13 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
       {failed.length ? <StatusNotice status={failed} /> : null}
 
       {view ? (
-        <div className="cb-layout">
-          <SideNav view={view} />
+        <div className={raw ? undefined : "cb-layout"}>
+          {raw ? null : <SideNav view={view} />}
           <article className="cb-sheet min-w-0">
             <header className="cb-hero cb-anchor" id="cb-top">
               <div className="min-w-0">
                 <p className="cb-kicker">
-                  국내 소비동향 · {MODE_LABEL[mode]} 브리핑
+                  국내 소비동향 · {MODE_LABEL[mode]} {raw ? "원자료" : "브리핑"}
                 </p>
                 <h2 className="cb-hero-title">
                   <Parens text={view.periodLabel} />
@@ -211,6 +255,8 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
                 <p className="cb-hero-basis">{view.basis}</p>
               </div>
               <div className="cb-hero-meta">
+                {/* 인쇄본 첫 쪽 오른쪽 위에만 보인다 — 화면에서는 대시보드 머리에 이미 있어 숨긴다(globals.css 의 .cb-org) (사용자 지시, 2026-12-01) */}
+                <span className="cb-org">CJ미래경영연구원</span>
                 <span className="cb-chip tabular">
                   {formatShortDate(data.fetchedAt.slice(0, 10))} 조회
                 </span>
@@ -235,17 +281,23 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
               </div>
             </header>
 
-            {periodViews.length > 1 && activeKey ? (
-              <PeriodPicker
-                label={mode === "monthly" ? "월 선택" : "분기 선택"}
-                items={periodViews}
-                activeKey={activeKey}
-                onPick={(key) =>
-                  setPicked((previous) => ({ ...previous, [mode]: key }))
-                }
-              />
-            ) : null}
+            <div className="cb-picker-row mt-3 flex flex-wrap items-center gap-3">
+              {!raw && periodViews.length > 1 && activeKey ? (
+                <PeriodPicker
+                  label={mode === "monthly" ? "월 선택" : "분기 선택"}
+                  items={periodViews}
+                  activeKey={activeKey}
+                  onPick={(key) =>
+                    setPicked((previous) => ({ ...previous, [mode]: key }))
+                  }
+                />
+              ) : null}
+              {toggle}
+            </div>
 
+            {raw ? <div className="cb-raw mt-5">{rawContent}</div> : null}
+            {raw ? null : (
+              <>
             <KeyMessage view={view} />
             <KpiStrip kpis={view.kpis} />
             {view.sections.map((section, index) => (
@@ -278,6 +330,8 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
                 </ul>
               </div>
             ) : null}
+              </>
+            )}
           </article>
         </div>
       ) : (
@@ -841,21 +895,29 @@ function ComboChart({
   // highlight(주인공 계열)가 있으면 그 계열만 진한 색·굵은 선, 나머지 선은 회색 — 모두 선일 때는 주인공이 파랑
   const highlight = chart.highlight?.length ? new Set(chart.highlight) : null;
   const isMain = (label: string) => highlight?.has(label) ?? false;
+  // 선 색 — 카드는 언제나 파랑. 카드가 아닌 선은 주황 · 빨강 · 회색 순서(주인공이 따로 있는 주간 차트에서는 회색)
+  let otherIndex = 0;
+  let mainTaken = false;
+  const lineOf = (label: string, values: Array<number | null>, dashed: boolean) => {
+    const card = isCardLabel(label);
+    const muted = highlight !== null && !isMain(label) && !card;
+    const cardMuted = chart.cardMuted === true;
+    const official = /\((경상|불변)/.test(label);
+    // 차트의 첫 "(경상)" 선이 주인공(진한 파랑). 같은 차트의 다른 경상 선(견주는 품목)은 겹치지 않게 주황·빨강 차례로 받는다.
+    // 공식 통계 선(경상·불변)은 카드가 있든 없든 같은 굵기로 그린다.
+    const mainOfficial = !muted && !mainTaken && /\(경상/.test(label);
+    if (mainOfficial) mainTaken = true;
+    const color = card ? (cardMuted ? CARD_LIGHT : CARD_LINE) : muted ? MUTED_LINE : mainOfficial ? OFFICIAL_MAIN : LINE_COLORS[otherIndex++ % LINE_COLORS.length];
+    const width = card ? (cardMuted ? 1.6 : 2.2) : official && !muted ? 2.6 : isMain(label) ? 2.2 : 1.6;
+    return { label, values, color, dash: dashed ? "4 2" : (undefined as string | undefined), width };
+  };
   const lineSeries = [
-    ...(allLines
-      ? [{ label: chart.bar.label, values: chart.bar.values, color: highlight && !isMain(chart.bar.label) ? MUTED_LINE : BAR_LAST, dash: undefined as string | undefined, width: highlight && !isMain(chart.bar.label) ? 1.5 : 2.2 }]
-      : []),
-    ...chart.lines.map((line, index) => {
-      const main = isMain(line.label);
-      return {
-        label: line.label,
-        values: line.values,
-        color: highlight ? (main ? (allLines ? BAR_LAST : LINE_COLORS[index % LINE_COLORS.length]) : MUTED_LINE) : LINE_COLORS[index % LINE_COLORS.length],
-        dash: !allLines && index ? "4 2" : undefined,
-        width: highlight && main ? 2.2 : 1.5,
-      };
-    }),
+    ...(allLines ? [lineOf(chart.bar.label, chart.bar.values, false)] : []),
+    ...chart.lines.map((line, index) => lineOf(line.label, line.values, !allLines && index > 0 && !isCardLabel(line.label) && highlight !== null)),
   ];
+  const cardBar = isCardLabel(chart.bar.label);
+  const barColor = cardBar ? MAIN_BAR : OTHER_BAR;
+  const barNowColor = cardBar ? BAR_NOW : OTHER_BAR_NOW;
   // allLines: 주 지표(공식 통계)가 끝난 달 뒤로 이어지는 선은 점선 — 공식 통계가 아직 없는 달임을 알린다
   const dashedFrom = allLines && lastBar >= 0 ? lastBar : Infinity;
 
@@ -905,7 +967,7 @@ function ComboChart({
             <span className="inline-flex items-center gap-1">
               <span
                 className="inline-block h-2.5 w-2.5"
-                style={{ background: BAR_NOW }}
+                style={{ background: barNowColor }}
               />
               {chart.bar.label}
             </span>
@@ -947,7 +1009,7 @@ function ComboChart({
                 y={barTop}
                 width={barWidth}
                 height={barHeight}
-                fill={index === lastBar ? BAR_NOW : isMain(chart.bar.label) ? MAIN_BAR : BAR}
+                fill={index === lastBar ? barNowColor : barColor}
               />
             </g>
           );

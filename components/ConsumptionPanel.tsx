@@ -51,8 +51,23 @@ const PERIODS = [
   // 종전의 표·차트 화면 — 원자료를 볼 때
   { id: "weekly", label: "주간 원자료" },
   { id: "monthly", label: "월간 원자료" },
+  // 분기 원자료 화면은 아직 없다 — 자리만 잡아 둔다 (사용자 지시, 2026-12-01)
+  { id: "quarterly", label: "분기 원자료" },
 ] as const;
 type PeriodId = (typeof PERIODS)[number]["id"];
+
+/*
+ * 화면에서는 두 단으로 고른다 (사용자 지시, 2026-12-01) — 기간(주간 · 월간 · 분기)을 고르고, 그 안에서 브리핑과 원자료를 오간다.
+ * 안에서는 종전의 화면 id(briefWeekly · weekly …)를 그대로 쓴다. 주소의 ?view=briefMonthly 같은 값도 그대로 통한다.
+ */
+const SPANS = [
+  { id: "weekly", label: "주간", brief: "briefWeekly", raw: "weekly" },
+  { id: "monthly", label: "월간", brief: "briefMonthly", raw: "monthly" },
+  { id: "quarterly", label: "분기", brief: "briefQuarterly", raw: "quarterly" },
+] as const satisfies ReadonlyArray<{ id: string; label: string; brief: PeriodId; raw: PeriodId }>;
+const SEGMENT = "rounded-md px-4 py-1 text-[14px] transition-colors";
+const SEGMENT_ON = "bg-card font-semibold text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]";
+const SEGMENT_OFF = "text-ink-2 hover:text-ink";
 
 /** 표에 보여줄 최근 주 수 */
 const TABLE_WEEKS = 4;
@@ -81,40 +96,42 @@ export function ConsumptionPanel({ state, onReload }: Props) {
   const [chosen, setPeriod] = useState<PeriodId | null>(null);
   const period: PeriodId = chosen ?? requested ?? "briefWeekly";
   const loaded = period === "weekly" || period === "monthly";
+  const raw = !period.startsWith("brief");
+  const span = SPANS.find((item) => item.brief === period || item.raw === period) ?? SPANS[0];
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav className="flex items-center gap-1 rounded-lg bg-[#f1f1f1] p-1" role="tablist" aria-label="기간 구분">
-          {PERIODS.map((item) => {
-            const selected = item.id === period;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setPeriod(item.id)}
-                className={[
-                  "rounded-md px-3 py-1 text-[13px] transition-colors",
-                  selected ? "bg-card font-semibold text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-ink-2 hover:text-ink",
-                ].join(" ")}
-              >
+        <div className="flex flex-wrap items-center gap-3">
+          <nav className="flex items-center gap-1 rounded-lg bg-[#f1f1f1] p-1" role="tablist" aria-label="기간">
+            {SPANS.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={item.id === span.id} onClick={() => setPeriod(raw ? item.raw : item.brief)} className={`${SEGMENT} ${item.id === span.id ? SEGMENT_ON : SEGMENT_OFF}`}>
                 {item.label}
               </button>
-            );
-          })}
-        </nav>
+            ))}
+          </nav>
+        </div>
         {loaded && state.data ? <Caption period={period} data={state.data} /> : null}
       </div>
 
-      {loaded ? (
-        <Loaded state={state} onReload={onReload} period={period}>
-          {(data) => (period === "weekly" ? <Weekly data={data} /> : <Monthly data={data} />)}
-        </Loaded>
-      ) : (
-        <ConsumptionBrief mode={period === "briefQuarterly" ? "quarterly" : period === "briefWeekly" ? "weekly" : "monthly"} />
-      )}
+      {/* 브리핑과 원자료는 종이 안의 "브리핑 | 원자료" 버튼으로 오간다 — 가계동향조사의 "요약 | 원자료"와 같은 형태 (사용자 지시, 2026-12-01) */}
+      <ConsumptionBrief
+        mode={span.id}
+        raw={raw}
+        onRaw={(next) => setPeriod(next ? span.raw : span.brief)}
+        rawContent={
+          loaded ? (
+            <Loaded state={state} onReload={onReload} period={period}>
+              {(data) => (period === "weekly" ? <Weekly data={data} /> : <Monthly data={data} />)}
+            </Loaded>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-line bg-card px-6 py-12 text-center">
+              <p className="text-[16px] font-semibold text-ink">분기 원자료는 준비 중입니다</p>
+              <p className="mt-2 text-[13px] text-ink-2">주간·월간 원자료와 같은 형식의 표·그래프가 이 자리에 들어갈 예정입니다. 지금은 분기 브리핑을 이용해 주세요.</p>
+            </div>
+          )
+        }
+      />
     </section>
   );
 }
