@@ -23,9 +23,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
  */
 async function applyEdits(data: HouseholdData, key: string) {
   let edits: {
-    lead?: Array<{ source: string; lines: string[] }>;
+    lead?: Array<{ source: string; lines: string[]; label?: string }>;
     bullets?: Array<{ source: string; lines: string[]; plain?: boolean }>;
-    sections?: Array<{ source: string; title?: string; layout?: "cards" | "two"; level?: 1 | 2 | 3; no?: string; before?: { title: string; no: string; level: 1 | 2 | 3 } }>;
+    sections?: Array<{ source: string; title?: string; layout?: "cards" | "two" | "digest"; level?: 1 | 2 | 3; no?: string; before?: { title: string; no: string; level: 1 | 2 | 3 }; print?: "start" | "stay" }>;
     subs?: Array<{ source: string; text: string }>;
   };
   try {
@@ -33,13 +33,15 @@ async function applyEdits(data: HouseholdData, key: string) {
   } catch {
     return;
   }
-  const leadLines = new Map((edits.lead ?? []).map((item) => [item.source, item.lines]));
+  const leadEdits = new Map((edits.lead ?? []).map((item) => [item.source, item]));
   const bulletEdits = new Map((edits.bullets ?? []).map((item) => [item.source, item]));
   const sectionEdits = new Map((edits.sections ?? []).map((item) => [item.source, item]));
   const subEdits = new Map((edits.subs ?? []).map((item) => [item.source, item.text]));
   for (const line of data.lead) {
-    const lines = leadLines.get(line.text);
-    if (lines?.length) line.lines = lines;
+    const edit = leadEdits.get(line.text);
+    if (edit?.lines?.length) line.lines = edit.lines;
+    // 꼬리표 이름 바꾸기 — "추이" → "과거 5년 추이"
+    if (edit?.label) line.tag = edit.label;
   }
   for (const section of data.sections) {
     const sectionEdit = sectionEdits.get(section.title);
@@ -48,6 +50,7 @@ async function applyEdits(data: HouseholdData, key: string) {
     if (sectionEdit?.level) section.level = sectionEdit.level;
     if (sectionEdit?.no !== undefined) section.no = sectionEdit.no;
     if (sectionEdit?.before) section.before = sectionEdit.before;
+    if (sectionEdit?.print) section.print = sectionEdit.print;
     for (const block of section.blocks) {
       if (block.type !== "bullet") continue;
       for (const sub of block.subs) sub.text = subEdits.get(sub.text) ?? sub.text;

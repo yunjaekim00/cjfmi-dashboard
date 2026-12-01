@@ -71,10 +71,13 @@ export type HouseholdData = {
     title: string;
     display?: string;
     /** "cards": 문장마다 카드(전망) · "two": 문장들을 두 열로(그 외 주요 품목 · 세대별 · 소득 5분위별) */
-    layout?: "cards" | "two";
+    /** "digest": 결론 줄만 보이고 세부 근거(하위 줄)는 접어 둔다. 잇달아 나오는 두 문장은 좌우로 (과거 5년 추이) */
+    layout?: "cards" | "two" | "digest";
     level?: 1 | 2 | 3;
     no?: string;
     before?: { title: string; no: string; level: 1 | 2 | 3 };
+    /** 인쇄할 때의 쪽 — "start": 새 쪽에서 시작, "stay": 앞 구획과 같은 쪽에 붙인다 (뷰티/패션과 여가를 한 쪽에) */
+    print?: "start" | "stay";
     blocks: HouseholdBlock[];
   }>;
   raw: HouseholdRaw;

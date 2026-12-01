@@ -18,7 +18,8 @@
     "22년 이후 소비(연평균 +3.6%)가 가처분소득(+2.5%)보다 빠르게 증가",
     "외식 증가율은 매년 둔화, 여가는 26년 반등 후 3Q 재둔화",
     "소비의 중심은 60대 이상(소비총액 비중 22.0% → 26.4%)과 5분위로 이동"
-   ]
+   ],
+   "label": "과거 5년 추이"
   }
  ],
  "bullets": [
@@ -329,13 +330,15 @@
    "source": "Ⅱ. 품목별 — 뷰티/패션",
    "title": "뷰티/패션",
    "level": 3,
-   "no": ""
+   "no": "",
+   "print": "start"
   },
   {
    "source": "Ⅱ. 품목별 — 여가",
    "title": "여가",
    "level": 3,
-   "no": ""
+   "no": "",
+   "print": "stay"
   },
   {
    "source": "Ⅱ. 품목별 — 그 외 주목 품목",
@@ -356,20 +359,24 @@
    "title": "소득 5분위별",
    "level": 2,
    "no": "3)",
-   "layout": "two"
+   "layout": "two",
+   "print": "start"
   },
   {
    "source": "Ⅴ. 22년 이후 추이 (1~3Q 누계 기준, 22 → 26년)",
    "title": "과거 5년 추이",
    "level": 1,
-   "no": "2"
+   "no": "2",
+   "layout": "digest",
+   "print": "stay"
   },
   {
    "source": "Ⅵ. 4Q 및 27년 전망",
    "title": "26.4Q 및 27년 전망",
    "level": 1,
    "no": "3",
-   "layout": "cards"
+   "layout": "cards",
+   "print": "start"
   }
  ],
  "subs": [

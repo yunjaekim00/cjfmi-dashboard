@@ -316,12 +316,12 @@ function Summary({ data }: { data: HouseholdData }) {
         </div>
       ) : null}
       {data.sections.map((section, index) => (
-        <section key={index} className={`cb-section cb-anchor ${(section.level ?? 1) === 3 && !section.before ? "mt-7" : "mt-10"}`} id={`hh-sec-${index}`}>
+        <section key={index} className={`cb-section cb-anchor ${(section.level ?? 1) === 3 && !section.before ? "mt-7" : "mt-10"} ${section.print ? `hh-print-${section.print}` : ""}`} id={`hh-sec-${index}`}>
           {section.before ? (
             <SectionHeading id={`hh-sec-${index}-before`} level={section.before.level} no={section.before.no} title={section.before.title} />
           ) : null}
           {section.title ? <SectionHeading level={section.level ?? 1} no={section.no ?? String(index + 1).padStart(2, "0")} title={titleOf(section)} /> : null}
-          <div className="mt-4 space-y-4">
+          <div className={`mt-4 space-y-4 ${section.layout === "digest" ? "hh-digest" : ""}`}>
             {section.layout === "cards" ? <Cards blocks={section.blocks} /> : null}
             {/* 두 열 — 문장들을 아래로 늘어놓지 않고 좌우 두 칸에 나눠 놓는다 (사용자 지시, 2026-12-01) */}
             {section.layout === "two" ? (
@@ -333,7 +333,8 @@ function Summary({ data }: { data: HouseholdData }) {
                   ))}
               </div>
             ) : null}
-            {arrange(section.layout ? section.blocks.filter((block) => block.type !== "bullet") : section.blocks, data.raw).map((entry, blockIndex) =>
+            {section.layout === "digest" ? <Digest blocks={section.blocks} /> : null}
+            {(section.layout === "digest" ? [] : arrange(section.layout ? section.blocks.filter((block) => block.type !== "bullet") : section.blocks, data.raw)).map((entry, blockIndex) =>
               entry.type === "pair" ? (
                 <div key={blockIndex} className="hh-pair">
                   {entry.bullets.map((bullet, i) => (
@@ -349,12 +350,41 @@ function Summary({ data }: { data: HouseholdData }) {
                   <Block block={entry.table} />
                 </div>
               ) : (
-                <Block key={blockIndex} block={entry} />
+                // 품목 구획에서 한 줄 전체를 쓰는 문단(여가)은 세부 항목을 두 열로 놓는다 (사용자 지시, 2026-12-01)
+                <Block key={blockIndex} block={entry} wideSubs={section.level === 3} />
               )
             )}
           </div>
         </section>
       ))}
+    </>
+  );
+}
+
+/**
+ * 요약 배치 — 문장은 결론 줄만 보이고 세부 근거는 접어 둔다. 잇달아 나오는 두 문장(뒤에 그래프 두 개가 따르는 짝)은 좌우로 놓는다.
+ * 글이 많은 구획(과거 5년 추이)을 한눈에 들어오게 한다 (사용자 지시, 2026-12-01).
+ */
+function Digest({ blocks }: { blocks: HouseholdBlock[] }) {
+  const groups: HouseholdBlock[][] = [];
+  for (const block of blocks) {
+    const last = groups.at(-1);
+    if (block.type === "bullet" && last && last[0].type === "bullet" && last.length < 2) last.push(block);
+    else groups.push([block]);
+  }
+  return (
+    <>
+      {groups.map((group, index) =>
+        group.length === 2 ? (
+          <div key={index} className="hh-pair hh-two">
+            {group.map((block, i) => (
+              <Block key={i} block={block} foldSubs />
+            ))}
+          </div>
+        ) : (
+          <Block key={index} block={group[0]} foldSubs />
+        )
+      )}
     </>
   );
 }
@@ -506,7 +536,7 @@ function groupChart(tag: string, template: HouseholdChart, raw: HouseholdRaw): H
   };
 }
 
-function Block({ block, half = false }: { block: HouseholdBlock; half?: boolean }) {
+function Block({ block, half = false, wideSubs = false, foldSubs = false }: { block: HouseholdBlock; half?: boolean; wideSubs?: boolean; foldSubs?: boolean }) {
   if (block.type === "bullet") {
     const head = tagOf(block.text);
     return (
@@ -517,8 +547,20 @@ function Block({ block, half = false }: { block: HouseholdBlock; half?: boolean 
             <Clauses text={head.body} lines={block.lines} />
           </div>
         ) : null}
-        {block.subs.length ? (
-          <ul className="hh-subs">
+        {block.subs.length && foldSubs ? (
+          // 세부 근거는 접어 둔다 — 결론 줄만 한눈에 보이게 (사용자 지시, 2026-12-01: 과거 5년 추이의 글이 너무 많다)
+          <details className="hh-card-more hh-fold">
+            <summary>세부 근거 {block.subs.length}건</summary>
+            <ul>
+              {block.subs.map((sub, index) => (
+                <li key={index}>
+                  <span className="hh-subtag">{sub.tag}</span> <Rich text={sub.text} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : block.subs.length ? (
+          <ul className={wideSubs && block.subs.length >= 4 ? "hh-subs hh-subs-two" : "hh-subs"}>
             {block.subs.map((sub, index) => (
               <li key={index}>
                 <span className="hh-subtag">{sub.tag}</span>

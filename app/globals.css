@@ -927,7 +927,7 @@ button {
   align-items: start;
 }
 
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   .hh-pair {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -962,8 +962,14 @@ button {
   gap: 12px 20px;
 }
 
+/* 칸 높이는 맞추되, 문장 상자 아래에 접힌 근거가 있으면 그 자리를 남긴다 */
+.hh-two > .hh-bullet {
+  display: flex;
+  flex-direction: column;
+}
+
 .hh-two > .hh-bullet > .hh-bullet-head {
-  height: 100%;
+  flex: 1;
 }
 
 /* 그래프(왼쪽)와 표(오른쪽) */
@@ -1021,6 +1027,14 @@ button {
   color: #374151;
 }
 
+/* 문단 아래에 접어 둔 세부 근거 */
+.hh-fold {
+  margin: 6px 0 0 21px;
+  border-top: none;
+  padding-top: 0;
+  font-size: 16px;
+}
+
 .hh-card-more > summary {
   cursor: pointer;
   font-weight: 700;
@@ -1033,7 +1047,7 @@ button {
   gap: 5px;
 }
 
-@media (max-width: 1100px) {
+@media screen and (max-width: 1100px) {
   .hh-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
@@ -1100,6 +1114,124 @@ button {
   }
 }
 
+/*
+ * 가계동향조사 인쇄 — 문단(□ 문장과 그 하위 줄) · 카드 · 그래프 · 표가 쪽 사이에서 잘리지 않게 통째로 다음 쪽으로 넘긴다 (사용자 지시, 2026-12-01).
+ * 제목은 바로 아래 내용과 떨어지지 않게 한다. 두 열 배치는 줄(좌우 한 쌍) 단위로 넘어간다.
+ */
+@media print {
+  .hh-bullet,
+  .hh-bullet-head,
+  .hh-subs,
+  .hh-card,
+  .hh-cards,
+  .hh-figure,
+  .hh-charts,
+  .hh-pair > *,
+  .hh-report .cb-block,
+  .hh-report .cb-summary,
+  .hh-report .cb-background,
+  .hh-report table,
+  .hh-report tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .hh-report .cb-heading,
+  .hh-h2,
+  .hh-h3,
+  .hh-bullet-head {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* 제목 띠가 쪽 경계에 걸려 잘리지 않게 — 들어갈 자리가 모자라면 통째로 다음 쪽으로 */
+  .cb-heading,
+  .hh-h2,
+  .hh-h3 {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* 한 쪽에 함께 담을 구획 — 앞의 것은 새 쪽에서 시작하고, 뒤의 것은 그 쪽에 붙는다 (뷰티/패션 + 여가) */
+  .hh-print-start {
+    break-before: page;
+    page-break-before: always;
+    margin-top: 0 !important;
+  }
+
+  .hh-print-stay {
+    break-before: avoid;
+    page-break-before: avoid;
+    margin-top: 10px !important;
+  }
+
+  /*
+   * 소득 5분위별과 과거 5년 추이를 한 쪽에 (사용자 지시, 2026-12-01) — 화면 배치 그대로는 두 쪽 가까이 되므로 인쇄에서만 촘촘히 놓는다.
+   *   소득 5분위별(새 쪽에서 시작): 문단을 세 열로
+   *   과거 5년 추이(그 쪽에 붙는다): 문단 여섯 개를 세 열 두 줄로 먼저 놓고, 그래프 아홉 개를 세 열 세 줄로 그 아래에. 그래프 설명 줄은 빼고 높이를 낮춘다
+   */
+  .hh-print-start .hh-two {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px 14px;
+  }
+
+  .hh-print-start .hh-clause,
+  .hh-digest .hh-clause {
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  .hh-digest {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px 14px;
+    margin-top: 10px !important;
+  }
+
+  .hh-digest > * {
+    margin-top: 0 !important;
+  }
+
+  .hh-digest > .hh-pair,
+  .hh-digest > .hh-charts {
+    display: contents;
+  }
+
+  .hh-digest .hh-bullet {
+    grid-column: span 2;
+    order: 0;
+  }
+
+  .hh-digest .hh-bullet-head {
+    height: 100%;
+    padding: 8px 12px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hh-digest .hh-figure {
+    grid-column: span 2;
+    order: 1;
+    padding: 10px 12px 8px !important;
+  }
+
+  .hh-digest .hh-figure > p + p {
+    display: none;
+  }
+
+  .hh-digest .hh-figure svg {
+    max-height: 128px;
+  }
+
+  .hh-digest .hh-figure-plot {
+    padding-top: 4px;
+  }
+
+  /* 접어 둔 근거는 인쇄에서 뺀다(펼친 상태가 아니면 제목만 남아 어색하다) */
+  .hh-card-more:not([open]) {
+    display: none;
+  }
+}
+
 .hh-subs {
   margin-top: 8px;
   padding-left: 21px;
@@ -1114,6 +1246,25 @@ button {
   display: contents;
 }
 
+/* 세부 항목 두 열 — 꼬리표 · 글 · 꼬리표 · 글 */
+.hh-subs-two {
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+}
+
+.hh-subs-two > li:nth-child(even) > .hh-subtag {
+  margin-left: 18px;
+}
+
+@media screen and (max-width: 900px) {
+  .hh-subs-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hh-subs-two > li:nth-child(even) > .hh-subtag {
+    margin-left: 0;
+  }
+}
+
 .hh-subtag {
   font-weight: 700;
   color: #0b2a4a;
@@ -1125,7 +1276,7 @@ button {
   color: var(--cb-accent);
 }
 
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
   .hh-bullet-head,
   .hh-subs {
     grid-template-columns: minmax(0, 1fr);

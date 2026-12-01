@@ -291,7 +291,7 @@ export const TAB_GROUPS: Array<{ id: TabGroupId; label: string }> = [
 
 export const TABS: Array<{ id: TabId; label: string; group: TabGroupId }> = [
   // 실물경제의 두 갈래 — 주간·월간·분기 브리핑(각각 원자료 포함)과 분기마다 올리는 가계동향조사 분석 (사용자 지시, 2026-12-01)
-  { id: "consumption", label: "소비동향 브리핑", group: "real" },
+  { id: "consumption", label: "소비동향 모니터링", group: "real" },
   { id: "household", label: "가계동향조사", group: "real" },
   { id: "overview", label: "종합 지표", group: "finance" },
   { id: "weekly", label: "주간 모니터링", group: "finance" },
