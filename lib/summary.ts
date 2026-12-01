@@ -24,6 +24,8 @@ export function buildSummaries(series: SeriesMap): IndicatorSummary[] {
     return [
       {
         id: card.id,
+        group: card.group,
+        region: card.region,
         label: card.label,
         unit: card.unit,
         value: latest.value,

@@ -58,6 +58,8 @@ export type BriefSection = {
   background?: string[];
   tone: BriefTone;
   blocks: BriefBlock[];
+  /** "pair" — 블록 두 개를 좌우로 나란히 놓아 견준다(주간의 내식 · 외식). 없으면 위아래로 쌓는다 */
+  layout?: "pair";
 };
 
 /** [배경] 문구의 출처 */
@@ -110,6 +112,8 @@ export type BriefView = {
   others: BriefOtherRow[];
   notes: string[];
   references?: BriefReference[];
+  /** 제목 바로 아래 "자료 출처" — 블록마다 적던 출처를 한곳에 모은다. 본문에는 출처를 적지 않는다 (사용자 지시, 2026-12-01) */
+  sources?: string[];
 };
 
 /** 기간 버튼 하나에 해당하는 화면 — "2026-09"·"9월" */
@@ -117,7 +121,7 @@ export type BriefPeriodView = { key: string; label: string; view: BriefView };
 
 export type ConsumptionBrief = {
   fetchedAt: string;
-  /** 주간 — 나우캐스트 카드 이용금액·가맹점 매출(52주 전 대비)과 4주 평균 */
+  /** 주간 — 나우캐스트 카드 이용금액(52주 전 대비)과 4주 평균 */
   weekly: BriefView | null;
   monthly: BriefView | null;
   quarterly: BriefView | null;

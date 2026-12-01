@@ -124,6 +124,8 @@ async function fetchRecent(def: SeriesDef, since: string, until: string): Promis
     });
   }
   if (def.source === "fred") return fetchFredSeries(def.seriesId, since);
+  // BIS 정책금리는 종합 지표 카드 전용 — 주간 모니터링의 지표에는 없다
+  if (def.source === "bis") return [];
   const points = await fetchCnbcSeries(def.symbol, { since, scale: def.scale });
   return points.filter((point) => point.date <= until);
 }

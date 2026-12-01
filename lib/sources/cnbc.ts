@@ -18,7 +18,13 @@ const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const TIMEOUT_MS = 15_000;
 
-type Range = { name: "6M" | "10Y"; revalidate: number };
+type Range = { name: "1M" | "6M" | "10Y"; revalidate: number };
+/**
+ * 일별 봉(최근 1년). "6M"(3년)은 가장 최근 거래일의 봉이 하루 늦게 붙는다 — 2026-12-01 에 US10Y · @GC.1 · .SPX 로 확인:
+ * 6M 은 11/27 에서 끝나는데 1M 은 11/30 봉까지 있었다. 봉 하나가 비면 카드의 전일대비가 이틀 치 변화가 되므로,
+ * 카드 전용 계열은 이 범위로 받고, 3년치를 받는 계열은 끝부분을 이 범위로 메운다.
+ */
+const RECENT: Range = { name: "1M", revalidate: 60 * 10 };
 /** 일별 봉(최근 3년) — 오늘 봉은 실시간 시세가 덮어쓰므로 10분 캐시면 된다 */
 const DAILY: Range = { name: "6M", revalidate: 60 * 10 };
 /** 주별 봉(2011년~) — 일별이 없는 그 앞 구간에만 쓴다. 지난 봉은 바뀌지 않는다 */
@@ -115,9 +121,27 @@ async function fetchRange(symbol: string, range: Range): Promise<Point[]> {
  */
 export async function fetchCnbcSeries(
   symbol: string,
-  options: { since?: string; scale?: number } = {}
+  options: { since?: string; scale?: number; recentOnly?: boolean } = {}
 ): Promise<Point[]> {
-  const daily = await fetchRange(symbol, DAILY);
+  // recentOnly: 최근 1년 일별 봉 한 번으로 끝낸다(종합 지표 카드 전용 계열)
+  if (options.recentOnly) {
+    const since = options.since;
+    const scale = options.scale ?? 1;
+    return (await fetchRange(symbol, RECENT))
+      .filter((p) => !since || p.date >= since)
+      .map((p) => ({ date: p.date, value: scale === 1 ? p.value : Number((p.value * scale).toFixed(6)) }));
+  }
+
+  let daily = await fetchRange(symbol, DAILY);
+  // 3년치의 마지막 봉이 그제 이전이면(가장 최근 거래일 봉이 아직 안 붙었으면) 1년치 범위의 끝부분으로 메운다.
+  // 못 받아도 멈추지 않는다 — 봉 하나가 늦을 뿐이다.
+  const dayBeforeYesterday = new Date(Date.now() + 9 * 60 * 60 * 1000 - 2 * 86_400_000).toISOString().slice(0, 10);
+  const lastDaily = daily[daily.length - 1].date;
+  if (lastDaily <= dayBeforeYesterday) {
+    const recent = await fetchRange(symbol, RECENT).catch(() => [] as Point[]);
+    const tailBars = recent.filter((p) => p.date > lastDaily);
+    if (tailBars.length) daily = [...daily, ...tailBars];
+  }
   let points = daily;
 
   if (!options.since || options.since < daily[0].date) {
@@ -152,7 +176,13 @@ async function liveQuotes(symbols: string[]): Promise<Map<string, LiveQuote>> {
   return quotes;
 }
 
-export type CnbcLiveTarget = { id: string; symbol: string; scale?: number };
+export type CnbcLiveTarget = {
+  id: string;
+  symbol: string;
+  scale?: number;
+  /** "quote" 면 시세가 찍힌 날(UTC 날짜)의 점으로 넣는다 — 장이 닫히는 시장용 (lib/catalog.ts 의 live 설명) */
+  live?: "today" | "quote";
+};
 
 /**
  * 계열들의 오늘(KST) 점을 실시간 시세로 넣는다 — 마지막 점이 오늘이면 바꾸고, 아니면 덧붙인다.
@@ -178,7 +208,11 @@ export async function overlayCnbcLive(targets: CnbcLiveTarget[], series: SeriesM
 
     const value = Number((quote.value * (target.scale ?? 1)).toFixed(6));
     const last = points[points.length - 1];
-    if (last.date === today) points[points.length - 1] = { date: today, value };
-    else if (last.date < today) points.push({ date: today, value });
+    // 장이 닫히는 시장은 시세가 찍힌 날의 점으로 — 아시아 · 유럽 · 미국 정규장 모두 거래 시간이 UTC 하루 안에 들어 UTC 날짜가 곧 거래일이다.
+    // 시각을 모르면(파싱 실패) 넣지 않는다: 어느 날 값인지 모르는 점을 만들지 않는다.
+    const date = target.live === "quote" ? (quote.time ? quote.time.slice(0, 10) : null) : today;
+    if (!date) continue;
+    if (last.date === date) points[points.length - 1] = { date, value };
+    else if (last.date < date) points.push({ date, value });
   }
 }

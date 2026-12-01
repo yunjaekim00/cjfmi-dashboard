@@ -20,7 +20,7 @@ export function LiveStatus({ checkedAt, refreshing, error, onRefresh }: Props) {
   const dotColor = error ? "var(--up)" : refreshing ? "var(--muted)" : "#22a06b";
 
   return (
-    <div className="mb-2 flex items-center gap-2 text-[11px] text-muted">
+    <div className="flex items-center gap-2 text-[11px] text-muted sm:mb-2">
       <span
         aria-hidden
         className={`inline-block h-1.5 w-1.5 rounded-full ${refreshing ? "animate-pulse" : ""}`}

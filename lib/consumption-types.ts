@@ -6,15 +6,16 @@ import type { Point, SourceStatus } from "@/lib/types";
  *  월간: 국가데이터처 산업활동동향의 소매판매액지수·서비스업생산지수(경상, 2020=100) — 한국은행 ECOS 에 실린 표로 받는다.
  */
 
-export type ConsumptionGroupId = "card" | "merchant";
+/** 가맹점 카드매출액("merchant", 나우캐스트 지표 6)은 주간 화면에서 모두 뺐다 (사용자 지시, 2026-12-01) — 받지도 그리지도 않는다 */
+export type ConsumptionGroupId = "card";
 
 export type ConsumptionGroup = {
   label: string;
-  /** 나우캐스트 지표 id (selectIndcrTitle.do 로 확인: 1 신용카드이용금액 · 6 가맹점 카드매출액) */
+  /** 나우캐스트 지표 id (selectIndcrTitle.do 로 확인: 1 신용카드이용금액) */
   indcrId: number;
   /** 포털 화면의 initId (지표 페이지 번호) */
   initId: number;
-  /** 업종 분류 공통코드 그룹 (listCmnCd.do) — 두 지표 모두 7개 업종 그룹 A00029 */
+  /** 업종 분류 공통코드 그룹 (listCmnCd.do) — 7개 업종 그룹 A00029 */
   clsCode: string;
   /** 그릴 업종 코드 — INDUSTRY_ORDER 순서 */
   industries: string[];
@@ -51,7 +52,6 @@ export const INDUSTRY_CLS_CODE = "A00029";
 /**
  * 같은 업종 코드가 든 10개 업종 그룹. 2026-11-16 실제 조회에서 두 지표 모두 A00029 로 7개 업종이 다 왔다 —
  * 그래도 포털이 그룹 배정을 바꿀 수 있으니 로더(lib/consumption.ts)는 A00029 로 업종이 모두 비어 오면 이 그룹으로 한 번 더 시도한다.
- * 가맹점 카드매출액의 오락 스포츠 및 문화(09)는 주간이 아니라 월간(월말 기준일)으로 온다.
  */
 export const ALTERNATE_CLS_CODE = "A00027";
 
@@ -64,19 +64,11 @@ export const CONSUMPTION_GROUPS: Record<ConsumptionGroupId, ConsumptionGroup> = 
     industries: INDUSTRY_ORDER,
     provider: "신한카드",
   },
-  merchant: {
-    label: "가맹점 카드매출액",
-    indcrId: 6,
-    initId: 6,
-    clsCode: INDUSTRY_CLS_CODE,
-    industries: INDUSTRY_ORDER,
-    provider: "신한카드 · 한국정보통신",
-  },
 };
 
-export const CONSUMPTION_GROUP_IDS: ConsumptionGroupId[] = ["card", "merchant"];
+export const CONSUMPTION_GROUP_IDS: ConsumptionGroupId[] = ["card"];
 
-/** 계열 id — "card:total" · "card:111" · "merchant:01" */
+/** 계열 id — "card:total" · "card:111" */
 export function consumptionSeriesId(group: ConsumptionGroupId, code: string | "total" = "total"): string {
   return `${group}:${code}`;
 }

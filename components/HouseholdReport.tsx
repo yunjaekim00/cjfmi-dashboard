@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import type { HouseholdBlock, HouseholdCell, HouseholdChart, HouseholdData, HouseholdRaw, HouseholdResponse } from "@/lib/household-types";
+import { useNarrow } from "@/lib/useNarrow";
 
 /*
  * "국내 소비동향 › 가계동향조사" — 분기마다 올리는 분석 엑셀(「요약」 시트의 글·표·그래프, 「집계DB」·「유의성」의 원자료)을 그린다.
@@ -652,14 +653,20 @@ function DataTable({ caption, head, rows }: { caption: string; head: HouseholdCe
 
 /** 세로 막대 + 선 — 엑셀 차트의 값과 색을 그대로 쓴다 */
 function ColumnChart({ chart, cols }: { chart: HouseholdChart; cols: number }) {
-  const wide = cols === 1;
-  const width = wide ? 760 : cols === 2 ? 560 : 420;
-  const height = wide ? 220 : cols === 2 ? 215 : 205;
+  /*
+   * 휴대폰(narrow) — 그림 폭이 330px 안팎이라 좌표계를 좁혀 글자가 작아지지 않게 한다.
+   * 항목이 많은 차트(원자료의 분기별 선 등)는 좁히면 축 글자가 겹치므로 넓게 그리고 옆으로 밀어 본다(dense).
+   */
+  const narrow = useNarrow();
+  const n = chart.categories.length;
+  const dense = narrow && n > 10;
+  const wide = cols === 1 && !narrow;
+  const width = dense ? 600 : narrow ? 380 : wide ? 760 : cols === 2 ? 560 : 420;
+  const height = dense ? 230 : narrow ? 214 : wide ? 220 : cols === 2 ? 215 : 205;
   const padRight = 8;
   const hasGroups = Boolean(chart.groups);
   const top = 22;
   const bottom = hasGroups ? 40 : 24;
-  const n = chart.categories.length;
   const all = chart.series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   if (!all.length || !n) return <p className="text-[14px] text-muted">그릴 자료가 없습니다.</p>;
   let max = chart.range ? chart.range[1] : Math.max(...all);
@@ -788,7 +795,8 @@ function ColumnChart({ chart, cols }: { chart: HouseholdChart; cols: number }) {
           )
         )}
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="mt-1 w-full" role="img" aria-label={chart.title}>
+      <div className={dense ? "overflow-x-auto" : undefined}>
+      <svg viewBox={`0 0 ${width} ${height}`} className="mt-1 w-full" style={dense ? { minWidth: width } : undefined} role="img" aria-label={chart.title}>
         {ticks
           ? [0, 1, 2, 3, 4].map((step) => {
               const v = lo + ((hi - lo) * step) / 4;
@@ -856,6 +864,7 @@ function ColumnChart({ chart, cols }: { chart: HouseholdChart; cols: number }) {
           ) : null
         )}
       </svg>
+      </div>
     </div>
   );
 }

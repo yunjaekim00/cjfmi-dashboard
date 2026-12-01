@@ -4,8 +4,8 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { ConsumptionPanel } from "@/components/ConsumptionPanel";
 import { HouseholdReport } from "@/components/HouseholdReport";
-import { IndicatorCard } from "@/components/IndicatorCard";
 import { LiveStatus } from "@/components/LiveStatus";
+import { OverviewBoard } from "@/components/OverviewBoard";
 import { SeriesChart } from "@/components/SeriesChart";
 import { StatusNotice } from "@/components/StatusNotice";
 import { WeeklyMonitor } from "@/components/WeeklyMonitor";
@@ -41,12 +41,17 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
 
   // 차트 탭은 둘 다 같은 3열 그리드를 쓴다.
   const charts = CHARTS.filter((chart) => chart.tab === tab);
-  // 탭은 두 묶음(실물경제 · 금융/외환시장) — 지금 탭이 속한 묶음의 탭들만 아랫줄에 보인다
+  // 구획(section)별로 묶는다 — 처음 나온 순서대로
+  const chartSections = [...new Set(charts.map((chart) => chart.section ?? null))].map((title) => ({
+    title,
+    charts: charts.filter((chart) => (chart.section ?? null) === title),
+  }));
+  // 탭은 두 묶음(실물경제 · 금융/외환/원자재시장) — 지금 탭이 속한 묶음의 탭들만 아랫줄에 보인다
   const group = TABS.find((item) => item.id === tab)?.group ?? "finance";
   const groupTabs = TABS.filter((item) => item.group === group);
 
   return (
-    <div className="mx-auto w-full max-w-[1800px] px-5 py-6 sm:px-8">
+    <div className="mx-auto w-full max-w-[1800px] px-3 py-4 sm:px-8 sm:py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* 윗줄 — 묶음. 누르면 그 묶음의 첫 탭으로 간다 */}
         <nav className="flex items-center gap-2" aria-label="분야">
@@ -73,7 +78,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           })}
         </nav>
 
-        {/* 자동 갱신 표시·새로고침은 시장지표(금융/외환시장)용 — 실물경제 탭의 브리핑은 바뀌지 않아 헷갈리므로 숨긴다 (사용자 지시, 2026-11-30) */}
+        {/* 자동 갱신 표시·새로고침은 시장지표(금융/외환/원자재시장)용 — 실물경제 탭의 브리핑은 바뀌지 않아 헷갈리므로 숨긴다 (사용자 지시, 2026-11-30) */}
         <div className="flex flex-wrap items-center gap-4">
           {group === "real" ? null : (
             <LiveStatus
@@ -89,7 +94,8 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-b border-line">
-        <nav className="flex items-center gap-1" role="tablist">
+        {/* 휴대폰에서 탭이 화면보다 길면 옆으로 밀어 본다 */}
+        <nav className="-mb-px flex max-w-full items-center gap-1 overflow-x-auto" role="tablist">
           {groupTabs.map((item) => {
             const selected = item.id === tab;
             return (
@@ -100,7 +106,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
                 aria-selected={selected}
                 onClick={() => setTab(item.id)}
                 className={[
-                  "-mb-px border-b-2 px-4 py-2.5 text-[14px] transition-colors",
+                  "shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-[14px] transition-colors sm:px-4",
                   selected
                     ? "border-ink font-bold text-ink"
                     : "border-transparent text-ink-2 hover:text-ink",
@@ -118,11 +124,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
 
         {tab === "overview" ? (
           indicators.length ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(255px,1fr))] gap-3">
-              {indicators.map((indicator) => (
-                <IndicatorCard key={indicator.id} indicator={indicator} />
-              ))}
-            </div>
+            <OverviewBoard indicators={indicators} />
           ) : (
             <p className="text-[13px] text-muted">표시할 지표가 없습니다.</p>
           )
@@ -138,19 +140,25 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
 
         {tab === "household" ? <HouseholdReport /> : null}
 
-        {charts.length ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            {charts.map((chart) => (
-              <SeriesChart
-                key={chart.id}
-                spec={chart}
-                series={data.series}
-                fetchedAt={data.fetchedAt}
-                height={300}
-              />
-            ))}
-          </div>
-        ) : null}
+        {/* 구획이 있는 탭(금리: 정책금리 · 국고채 · 회사채)은 구획 제목 아래로 묶고, 없는 탭은 한 덩어리로 놓는다 */}
+        {chartSections.map((section) => (
+          <section key={section.title ?? "all"} aria-label={section.title ?? undefined} className={section.title ? "pt-2" : undefined}>
+            {section.title ? (
+              <h2 className="mb-3 rounded-lg bg-[#006ecd] px-4 py-2 text-[19px] font-bold text-white">{section.title}</h2>
+            ) : null}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+              {section.charts.map((chart) => (
+                <SeriesChart
+                  key={chart.id}
+                  spec={chart}
+                  series={data.series}
+                  fetchedAt={data.fetchedAt}
+                  height={300}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ import type {
   ConsumptionBrief as BriefData,
 } from "@/lib/consumption-brief-types";
 import { formatShortDate } from "@/lib/format";
+import { useNarrow } from "@/lib/useNarrow";
 
 /*
  * "4. 국내 소비동향"의 브리핑 화면 — 서버가 만든 해석(lib/consumption-brief.ts)을 그린다. 주간 · 월간 · 분기 세 벌.
@@ -298,6 +299,7 @@ export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mod
             {raw ? <div className="cb-raw mt-5">{rawContent}</div> : null}
             {raw ? null : (
               <>
+            <ReferenceBox view={view} />
             <KeyMessage view={view} />
             <KpiStrip kpis={view.kpis} />
             {view.sections.map((section, index) => (
@@ -305,6 +307,7 @@ export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mod
                 key={section.id}
                 section={section}
                 number={index + 1}
+                extra={section.id === "total" ? <MonthlyGallery view={view} /> : undefined}
               />
             ))}
             <OthersTable rows={view.others} number={view.sections.length + 1} />
@@ -554,6 +557,64 @@ function SideNav({ view }: { view: BriefView }) {
   );
 }
 
+/**
+ * 제목 바로 아래 — 자료 출처 (사용자 지시, 2026-12-01).
+ * 블록마다 "자료: …"를 되풀이해 지저분하다는 지적에 따라 출처는 여기 한 번만 적고 본문에서는 뺐다.
+ * 처음에는 용어정리도 함께 두었으나 필요 없다고 해 뺐다(같은 날).
+ */
+function ReferenceBox({ view }: { view: BriefView }) {
+  const sources = view.sources ?? [];
+  // 휴대폰에서는 접어 둔다 — 펼치면 본문이 너무 아래로 밀린다. PC 화면과 인쇄에서는 늘 펼쳐져 있다(접는 줄은 숨긴다)
+  const narrow = useNarrow();
+  if (!sources.length) return null;
+  return (
+    <details className="cb-ref" open={!narrow}>
+      <summary className="cb-ref-summary">자료 출처</summary>
+      <div className="cb-ref-row">
+        <p className="cb-ref-label">자료 출처</p>
+        <ul className="cb-ref-sources">
+          {sources.map((source) => (
+            <li key={source}>{source}</li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+/**
+ * 품목별 월간환산 그래프 모음 — 주간 브리핑의 "전체" 구간 아래 (사용자 지시, 2026-12-01).
+ * 인쇄 첫 쪽의 빈자리를 채워, 첫 쪽만 뽑아도 품목별 흐름까지 파악되게 한다. 아래 품목 구간의 "월간환산" 그래프와 같은 자료다.
+ */
+function MonthlyGallery({ view }: { view: BriefView }) {
+  const items = view.sections
+    .filter((section) => section.id !== "total" && section.id !== "context")
+    .flatMap((section) =>
+      section.blocks.flatMap((block) => {
+        const chart = block.charts?.find((item) => item.title?.startsWith("월간환산"));
+        return chart ? [{ title: shortTitle(block.title), chart }] : [];
+      }),
+    );
+  if (items.length < 2) return null;
+  const provisional = [...new Set(items.map((item) => item.chart.provisional).filter((text): text is string => Boolean(text)))];
+  return (
+    <div className="cb-block cb-gallery">
+      <h4 className="cb-block-title">
+        <span>품목별 월간환산</span>
+      </h4>
+      <div className="cb-gallery-grid">
+        {items.map((item) => (
+          <ComboChart key={item.title} chart={item.chart} gallery={item.title} />
+        ))}
+      </div>
+      <p className="mt-1 text-[13px] text-muted">
+        (%, YoY) ※ 공식 통계는 경상(명목)금액 기준 · 점선은 공식 통계 발표 전 카드로 먼저 본 달
+        {provisional.map((text) => ` · ${text}`).join("")}
+      </p>
+    </div>
+  );
+}
+
 /** 요약 상자 — 주간 모니터링의 요약 상자처럼 "- [꼬리표] 문장" */
 function KeyMessage({ view }: { view: BriefView }) {
   return (
@@ -583,6 +644,9 @@ function KeyMessage({ view }: { view: BriefView }) {
 
 /** 지표 요약 — 한 줄짜리 띠. 칸마다 큰 숫자와 작은 막대 */
 function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
+  // 카드가 두 장 이하(주간)면 넓은 화면과 인쇄에서 카드 안에 빈자리가 많다 — 막대 그림을 넓게 그려 채운다 (사용자 지시, 2026-12-01).
+  // 넓은 그림과 보통 그림을 둘 다 그려 두고 CSS(.cb-kpi-wide)가 고른다 — 인쇄할 때도 어김없이 바뀌게 화면 폭을 스크립트로 재지 않는다.
+  const roomy = kpis.length <= 2;
   if (!kpis.length) return null;
   return (
     <div className="cb-kpis mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
@@ -606,9 +670,15 @@ function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
               </p>
               <p className="mt-1 text-[13px] text-ink-2">{kpi.caption}</p>
             </div>
-            <div className="min-w-0 flex-1">
+            {/* 그림을 카드 폭만큼 그대로 키우면 그 안의 글자가 제목보다 커진다 — 넓은 그림은 좌표계도 넓혀(막대 사이가 벌어진다) 글자 크기를 지키고, 폭에 상한을 둔다 */}
+            <div className={`ml-auto min-w-0 max-w-[250px] flex-1 ${roomy ? "cb-kpi-std" : ""}`}>
               <MiniBars periods={kpi.periods} values={kpi.values} />
             </div>
+            {roomy ? (
+              <div className="cb-kpi-wide ml-auto min-w-0 max-w-[480px] flex-1">
+                <MiniBars periods={kpi.periods} values={kpi.values} wide />
+              </div>
+            ) : null}
           </div>
           {kpi.footnote ? (
             <p className="mt-2 border-t border-dotted border-[#cfdbe8] pt-1.5 text-[13px] leading-relaxed text-ink-2">
@@ -624,12 +694,15 @@ function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
 function MiniBars({
   periods,
   values,
+  wide = false,
 }: {
   periods: string[];
   values: Array<number | null>;
+  /** 넓은 자리 — 좌표계를 가로로 넓혀 막대와 간격을 키운다(글자 크기는 그대로) */
+  wide?: boolean;
 }) {
-  const width = 200;
-  const height = 94;
+  const width = wide ? 360 : 200;
+  const height = wide ? 100 : 94;
   // 위아래에 값 라벨 한 줄씩, 맨 아래에 기간 글자 한 줄 — 서로 겹치지 않게 자리를 따로 잡는다
   const top = 16;
   const labelRoom = 13;
@@ -641,7 +714,7 @@ function MiniBars({
   const span = max - min || 1;
   const y = (v: number) => top + ((max - v) / span) * (plotBottom - top);
   const slot = width / Math.max(values.length, 1);
-  const barWidth = Math.min(18, slot * 0.5);
+  const barWidth = Math.min(wide ? 30 : 18, slot * 0.5);
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
@@ -701,10 +774,16 @@ function MiniBars({
 function SectionBlock({
   section,
   number,
+  extra,
 }: {
   section: BriefSection;
   number: number;
+  /** 블록들 아래에 덧붙일 것 — "전체" 구간의 품목별 월간환산 모음 */
+  extra?: ReactNode;
 }) {
+  // 좌우로 견주는 구간(주간의 내식 · 외식) — 블록이 꼭 둘일 때만. 한쪽 자료가 없으면 평소처럼 쌓는다
+  const pair = section.layout === "pair" && section.blocks.length === 2;
+  const pairDomains = pair ? sharedDomains(section.blocks) : undefined;
   return (
     <section className="cb-section cb-anchor mt-10" id={sectionAnchor(section.id)}>
       <h3 className="cb-heading">
@@ -726,32 +805,88 @@ function SectionBlock({
           ))}
         </ul>
       ) : null}
-      <div className="cb-blocks mt-4 space-y-4">
-        {section.blocks.map((block, index) => (
-          <BlockRow
-            key={block.title}
-            block={block}
-            anchor={blockAnchor(section.id, index)}
-          />
-        ))}
-      </div>
+      {pair ? (
+        // 두 블록을 좌우로 — 블록 안에서는 글 아래에 차트를 두고, 같은 자리의 차트끼리 세로축 범위를 맞춘다
+        <div className="cb-blocks cb-pair mt-4">
+          {section.blocks.map((block, index) => (
+            <BlockRow
+              key={block.title}
+              block={block}
+              anchor={blockAnchor(section.id, index)}
+              stacked
+              domains={pairDomains}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="cb-blocks mt-4 space-y-4">
+          {section.blocks.map((block, index) => (
+            <BlockRow
+              key={block.title}
+              block={block}
+              anchor={blockAnchor(section.id, index)}
+            />
+          ))}
+          {extra}
+        </div>
+      )}
     </section>
   );
 }
 
+type Domain = [number, number];
+
+/** 차트의 세로 범위 — 막대(주 지표)가 정하고, 선은 막대 범위의 2.5배까지만 넣는다(ComboChart 와 같은 셈법) */
+function chartExtent(chart: BriefChart): Domain | null {
+  const all = [...chart.bar.values, ...chart.lines.flatMap((line) => line.values)].filter((v): v is number => v !== null);
+  if (!all.length) return null;
+  const bars = chart.bar.values.filter((v): v is number => v !== null);
+  const reach = Math.max(2, ...bars.map(Math.abs)) * 2.5;
+  const clamped = all.map((v) => Math.max(-reach, Math.min(reach, v)));
+  return [Math.min(0, ...clamped), Math.max(0, ...clamped)];
+}
+
+const chartsOf = (block: BriefBlock): BriefChart[] => (block.charts?.length ? block.charts : [block.chart]);
+
+/** 좌우로 견주는 두 블록 — 같은 자리의 차트끼리 세로 범위를 합친다. 눈금이 다르면 막대 높이를 서로 견줄 수 없다 */
+function sharedDomains(blocks: BriefBlock[]): Array<Domain | undefined> {
+  const lists = blocks.map(chartsOf);
+  const count = Math.min(...lists.map((list) => list.length));
+  return Array.from({ length: count }, (_, index) => {
+    const extents = lists.map((list) => chartExtent(list[index]));
+    if (extents.some((extent) => extent === null)) return undefined;
+    return [Math.min(...extents.map((extent) => extent![0])), Math.max(...extents.map((extent) => extent![1]))];
+  });
+}
+
 /** 세부 블록 — 왼쪽에 수치와 개조식 해석, 오른쪽에 차트 (사용자 지시, 2026-11-30) */
-function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
+function BlockRow({
+  block,
+  anchor,
+  stacked = false,
+  domains,
+}: {
+  block: BriefBlock;
+  anchor: string;
+  /** 좌우로 놓인 블록 — 폭이 절반이라 글 아래에 차트를 둔다 */
+  stacked?: boolean;
+  /** 차트 자리별 세로 범위 — 옆 블록과 맞춘 값 */
+  domains?: Array<Domain | undefined>;
+}) {
   // 차트가 둘이면 글 폭을 줄이고 차트 자리를 넓힌다 (사용자 지시, 2026-11-30)
   const paired = (block.charts?.length ?? 0) > 1;
+  const narrow = useNarrow();
   const flow = block.insights.find((insight) => insight.tag === "최근 흐름");
   const insights = block.insights.filter((insight) => insight !== flow);
   return (
     <div
       id={anchor}
       className={`cb-anchor cb-block grid grid-cols-1 gap-x-6 gap-y-3 ${
-        paired
-          ? "cb-block-paired lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
-          : "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
+        stacked
+          ? "cb-block-stacked"
+          : paired
+            ? "cb-block-paired lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
+            : "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
       }`}
     >
       {/* 최근 흐름은 본문이 아니라 블록 제목 옆에 적는다 (사용자 지시, 2026-12-01) */}
@@ -764,7 +899,7 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
         ) : null}
       </h4>
       <div className="cb-block-text">
-        <dl className="flex flex-wrap gap-y-2 border-y border-line py-2">
+        <dl className="cb-metrics flex flex-wrap gap-y-2 border-y border-line py-2">
           {block.metrics.map((metric, index) => (
             <div
               key={metric.label}
@@ -792,18 +927,17 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
             <InsightLine key={index} insight={insight} lead={false} />
           ))}
         </ul>
-        <p className="mt-2 text-[14px] text-muted">자료: {block.source}</p>
       </div>
       <div>
         {block.charts && block.charts.length > 1 ? (
-          // 차트 한 개 자리에 두 개 — 폭을 줄여 나란히
-          <div className="grid grid-cols-2 gap-3">
-            {block.charts.map((chart) => (
-              <ComboChart key={chart.bar.label} chart={chart} compact />
+          // 차트 한 개 자리에 두 개 — 폭을 줄여 나란히. 휴대폰에서는 나란히 놓으면 글자를 읽을 수 없어 위아래로 쌓는다
+          <div className={narrow ? "grid grid-cols-1 gap-5" : "grid grid-cols-2 gap-3"}>
+            {block.charts.map((chart, index) => (
+              <ComboChart key={chart.bar.label} chart={chart} compact={!narrow} domain={domains?.[index]} />
             ))}
           </div>
         ) : (
-          <ComboChart chart={block.chart} />
+          <ComboChart chart={block.chart} domain={domains?.[0]} />
         )}
       </div>
     </div>
@@ -846,18 +980,28 @@ function InsightLine({
 function ComboChart({
   chart,
   compact = false,
+  domain,
+  gallery,
 }: {
   chart: BriefChart;
   compact?: boolean;
+  /** 모음(품목별 월간환산)의 한 칸 — 값은 그 칸의 제목. 낮고 넓게 그리고, 제목과 범례를 한 줄에, 각주는 모음 아래에 한 번만 적는다 */
+  gallery?: string;
+  /** 세로 범위를 밖에서 정할 때 — 좌우로 견주는 차트끼리 눈금을 맞춘다 */
+  domain?: Domain;
 }) {
   // compact: 한 자리에 둘을 나란히 놓을 때 — 그림 폭이 절반이라 좌표계를 좁혀 글자가 작아지지 않게 하고, 라벨을 솎는다
-  const width = compact ? 250 : 460;
-  const height = compact ? 192 : 234;
+  // narrow: 휴대폰 — 그림 폭이 330px 안팎이라 좌표계를 그만큼 좁힌다(축 글자·값 라벨은 아래에서 자리에 맞춰 알아서 솎인다)
+  const narrow = useNarrow();
+  const mini = gallery !== undefined;
+  const width = mini ? 340 : compact ? 250 : narrow ? 340 : 460;
+  const height = mini ? 110 : compact ? 192 : narrow ? 218 : 234;
   const padLeft = 4;
-  const padRight = compact ? 42 : 48;
-  const events = chart.events ?? [];
+  const padRight = compact || mini ? 42 : 48;
+  // 모음에서는 올해의 사건만 한 줄로 적는다 — 그림이 낮아 이름표 두 줄을 둘 자리가 없다
+  const events = (chart.events ?? []).filter((event) => !mini || !event.past);
   // 사건 이름표가 있으면 위에 두 줄(엇갈려 적는다)의 자리를 더 둔다
-  const top = events.length ? 50 : 26;
+  const top = mini ? 30 : events.length ? 50 : 26;
   const labelRoom = 14;
   const axisRoom = 19;
   const plotBottom = height - axisRoom - labelRoom;
@@ -874,8 +1018,8 @@ function ComboChart({
   const bars = chart.bar.values.filter((v): v is number => v !== null);
   const reach = Math.max(2, ...bars.map(Math.abs)) * 2.5;
   const clamp = (v: number) => Math.max(-reach, Math.min(reach, v));
-  const max = Math.max(0, ...all.map(clamp));
-  const min = Math.min(0, ...all.map(clamp));
+  const max = domain ? domain[1] : Math.max(0, ...all.map(clamp));
+  const min = domain ? domain[0] : Math.min(0, ...all.map(clamp));
   const span = max - min || 1;
   const y = (v: number) => top + ((max - clamp(v)) / span) * (plotBottom - top);
   const n = chart.periods.length;
@@ -888,7 +1032,7 @@ function ComboChart({
   );
   // 축 글자와 막대 값 라벨은 자리가 좁으면 건너뛰며 적는다 (글자 한 개에 필요한 폭으로 어림)
   const axisEvery = Math.max(1, Math.ceil(37 / slot));
-  const valueEvery = compact ? Infinity : Math.max(1, Math.ceil(33 / slot));
+  const valueEvery = compact || mini ? Infinity : Math.max(1, Math.ceil(33 / slot));
 
   // 선으로 그릴 계열 — allLines 면 주 지표도 선(파랑 실선)으로 그린다
   const allLines = chart.allLines === true;
@@ -896,9 +1040,15 @@ function ComboChart({
   const highlight = chart.highlight?.length ? new Set(chart.highlight) : null;
   const isMain = (label: string) => highlight?.has(label) ?? false;
   // 선 색 — 카드는 언제나 파랑. 카드가 아닌 선은 주황 · 빨강 · 회색 순서(주인공이 따로 있는 주간 차트에서는 회색)
+  // (렌더 중에 만든 함수 안에서 바깥 변수를 바꾸면 린트(react-hooks/immutability)에 걸려, 차례로 도는 반복문으로 색을 나눠 준다)
+  const lineInputs = [
+    ...(allLines ? [{ label: chart.bar.label, values: chart.bar.values, dashed: false }] : []),
+    ...chart.lines.map((line, index) => ({ label: line.label, values: line.values, dashed: !allLines && index > 0 && !isCardLabel(line.label) && highlight !== null })),
+  ];
+  const lineSeries: Array<{ label: string; values: Array<number | null>; color: string; dash: string | undefined; width: number }> = [];
   let otherIndex = 0;
   let mainTaken = false;
-  const lineOf = (label: string, values: Array<number | null>, dashed: boolean) => {
+  for (const { label, values, dashed } of lineInputs) {
     const card = isCardLabel(label);
     const muted = highlight !== null && !isMain(label) && !card;
     const cardMuted = chart.cardMuted === true;
@@ -907,14 +1057,17 @@ function ComboChart({
     // 공식 통계 선(경상·불변)은 카드가 있든 없든 같은 굵기로 그린다.
     const mainOfficial = !muted && !mainTaken && /\(경상/.test(label);
     if (mainOfficial) mainTaken = true;
-    const color = card ? (cardMuted ? CARD_LIGHT : CARD_LINE) : muted ? MUTED_LINE : mainOfficial ? OFFICIAL_MAIN : LINE_COLORS[otherIndex++ % LINE_COLORS.length];
+    let color: string;
+    if (card) color = cardMuted ? CARD_LIGHT : CARD_LINE;
+    else if (muted) color = MUTED_LINE;
+    else if (mainOfficial) color = OFFICIAL_MAIN;
+    else {
+      color = LINE_COLORS[otherIndex % LINE_COLORS.length];
+      otherIndex += 1;
+    }
     const width = card ? (cardMuted ? 1.6 : 2.2) : official && !muted ? 2.6 : isMain(label) ? 2.2 : 1.6;
-    return { label, values, color, dash: dashed ? "4 2" : (undefined as string | undefined), width };
-  };
-  const lineSeries = [
-    ...(allLines ? [lineOf(chart.bar.label, chart.bar.values, false)] : []),
-    ...chart.lines.map((line, index) => lineOf(line.label, line.values, !allLines && index > 0 && !isCardLabel(line.label) && highlight !== null)),
-  ];
+    lineSeries.push({ label, values, color, dash: dashed ? "4 2" : undefined, width });
+  }
   const cardBar = isCardLabel(chart.bar.label);
   const barColor = cardBar ? MAIN_BAR : OTHER_BAR;
   const barNowColor = cardBar ? BAR_NOW : OTHER_BAR_NOW;
@@ -956,13 +1109,18 @@ function ComboChart({
 
   return (
     <figure>
-      {chart.title ? (
+      {chart.title && !mini ? (
         <p className="cb-bold mb-1 text-[14.5px]" style={{ color: ACCENT }}>
           {chart.title}
         </p>
       ) : null}
-      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[14px] text-ink-2">
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <figcaption className={`flex flex-wrap items-center justify-between gap-x-3 text-ink-2 ${mini ? "gap-y-0 text-[12.5px] leading-tight" : "gap-y-1 text-[14px]"}`}>
+        <span className={`flex flex-wrap items-center gap-x-3 ${mini ? "gap-y-0" : "gap-y-1"}`}>
+          {mini ? (
+            <span className="cb-bold text-[15px]" style={{ color: ACCENT }}>
+              {gallery}
+            </span>
+          ) : null}
           {allLines ? null : (
             <span className="inline-flex items-center gap-1">
               <span
@@ -982,7 +1140,7 @@ function ComboChart({
             </span>
           ))}
         </span>
-        {compact ? null : <span>({chart.unit})</span>}
+        {compact || mini ? null : <span>({chart.unit})</span>}
       </figcaption>
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -1114,7 +1272,7 @@ function ComboChart({
                     x={
                       anchor === "start" ? x - 2 : anchor === "end" ? x + 2 : x
                     }
-                    y={order % 2 ? 26 : 13}
+                    y={!mini && order % 2 ? 26 : 13}
                     textAnchor={anchor}
                     fontSize={compact ? 11.5 : 12}
                     fontWeight={item.past ? 400 : 700}
@@ -1167,15 +1325,15 @@ function ComboChart({
           ) : null,
         )}
       </svg>
-      {/* 나란히 놓인 차트는 단위와 각주를 한 줄에 — 인쇄 첫 쪽에 "가맹점 카드매출액 : 전체"까지 담으려고 줄 수를 줄였다 (사용자 지시, 2026-12-01) */}
-      {compact ? (
+      {/* 나란히 놓인 차트는 단위와 각주를 한 줄에 — 인쇄 쪽수를 아끼려고 줄 수를 줄였다 (사용자 지시, 2026-12-01) */}
+      {mini ? null : compact ? (
         <p className="text-[13px] text-muted">
           ({chart.unit}){chart.note ? ` ※ ${chart.note}` : ""}
         </p>
       ) : chart.note ? (
         <p className="text-[13px] text-muted">※ {chart.note}</p>
       ) : null}
-      {chart.provisional ? (
+      {chart.provisional && !mini ? (
         <p className="text-[13px] text-muted">※ {chart.provisional}</p>
       ) : null}
     </figure>

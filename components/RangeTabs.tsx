@@ -24,7 +24,7 @@ export function RangeTabs({ value, onChange, available }: Props) {
             aria-pressed={selected}
             onClick={() => onChange(range)}
             className={[
-              "rounded-md px-2 py-1 text-[12px] transition-colors",
+              "rounded-md px-1.5 py-1 text-[12px] transition-colors sm:px-2",
               selected
                 ? "bg-[#e7e7e7] font-semibold text-ink"
                 : "text-ink-2 hover:bg-[#f1f1f1]",

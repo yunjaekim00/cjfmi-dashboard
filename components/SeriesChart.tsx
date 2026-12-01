@@ -101,7 +101,7 @@ export function SeriesChart({ spec, series, fetchedAt, height = 380, defaultRang
     candidate === "전체" || rangeStartMs(latestMs, candidate) >= earliestMs - 7 * 86_400_000;
 
   return (
-    <section className="flex h-full flex-col rounded-2xl border border-line bg-card px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+    <section className="flex h-full flex-col rounded-2xl border border-line bg-card px-3 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:px-5">
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
           <h2 className="text-[15px] font-bold text-ink">{spec.title}</h2>

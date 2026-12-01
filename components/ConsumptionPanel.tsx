@@ -34,7 +34,7 @@ import type { ConsumptionState } from "@/lib/useConsumption";
 
 /*
  * "4. 국내 소비동향" — 주간 · 월간 · 분기 · 연간.
- *  주간: 나우캐스트 신용카드 이용금액 · 가맹점 카드매출액(전체 + 7개 업종)의 전년동기대비 증감률.
+ *  주간: 나우캐스트 신용카드 이용금액(전체 + 7개 업종)의 전년동기대비 증감률. 가맹점 카드매출액은 뺐다(사용자 지시, 2026-12-01).
  *  월간: 소매판매액지수 · 서비스업생산지수(경상지수)의 지수와 전년동월비 — 한 표와 항목별 차트 (ECOS).
  *  분기 · 연간: 아직 없다.
  * 주간·월간 자료는 /api/consumption 한 번에 같이 온다 — 어느 쪽을 먼저 열어도 한 번만 받는다.
@@ -77,7 +77,7 @@ const TABLE_MONTHS = 6;
 /** 월간 계열 id 는 "m:" 으로 시작한다 — 안내 배너를 기간별로 나눠 보여줄 때 쓴다 */
 const isMonthlyKey = (key: string) => key.startsWith("m:");
 
-/** 포털이 월간으로만 주는 주간 업종(가맹점 카드매출액의 오락 스포츠 및 문화, 2026-11-16 확인) — 날짜가 모두 월말이다 */
+/** 포털이 월간으로만 주는 주간 업종 — 날짜가 모두 월말이다 */
 const isMonthlyOnly = (points: Point[]) => points.length > 1 && points.every((p) => Number(p.date.slice(8, 10)) >= 28);
 
 type Props = { state: ConsumptionState; onReload: () => void };
@@ -192,10 +192,9 @@ function Weekly({ data }: { data: ConsumptionData }) {
         <WeeklyGroupSection key={group} group={group} data={data} />
       ))}
       <p className="text-[11px] text-muted">
-        출처: 국가데이터처 나우캐스트(속보성 경제사회 지표, data.kostat.go.kr/nowcast) — 신용카드 이용금액은 신한카드, 가맹점 카드매출액은 신한카드·한국정보통신
+        출처: 국가데이터처 나우캐스트(속보성 경제사회 지표, data.kostat.go.kr/nowcast) — 신용카드 이용금액은 신한카드
         자료. 주간 지표는 약 10일 뒤 공표되고 x축 날짜는 그 주의 기준일입니다. 국가승인통계가 아닌 실험적 통계입니다. 업종 이름은 포털 표기
-        그대로입니다. 가맹점 카드매출액의 오락 스포츠 및 문화는 포털이 월간(월말 기준)으로만 제공해 표에는 이름 옆에 최근 월 값을 적고 차트는
-        월별로 그립니다.
+        그대로입니다.
       </p>
     </>
   );
@@ -486,14 +485,14 @@ function LoadingBox() {
   return (
     <div className="rounded-2xl border border-line bg-card px-5 py-6" aria-busy>
       <p className="text-[13px] text-ink-2">
-        나우캐스트(주간 신용카드 이용금액·가맹점 카드매출액)와 ECOS(월간 소매판매액지수·서비스업생산지수) 자료를 받아오는 중입니다…
+        나우캐스트(주간 신용카드 이용금액)와 ECOS(월간 소매판매액지수·서비스업생산지수) 자료를 받아오는 중입니다…
       </p>
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 3 }, (_, i) => (
           <div key={i} className="h-[220px] animate-pulse rounded-xl bg-[#ececec]" />
         ))}
       </div>
-      <p className="mt-3 text-[12px] text-muted">주간 계열 16개를 순차로 받아 10초쯤 걸립니다. 받은 뒤에는 6시간 동안 바로 열립니다.</p>
+      <p className="mt-3 text-[12px] text-muted">주간 계열 8개를 순차로 받아 몇 초쯤 걸립니다. 받은 뒤에는 6시간 동안 바로 열립니다.</p>
     </div>
   );
 }

@@ -336,7 +336,7 @@ button {
   }
 
   /*
-   * 첫 쪽에 머리 · 주요 특징 · 지표 카드 · "01 전체"의 두 블록(카드 이용금액 · 가맹점 카드매출액)까지 담는다 (사용자 지시, 2026-12-01).
+   * 첫 쪽에 머리 · 주요 특징 · 지표 카드 · "01 전체"의 블록까지 담는다 (사용자 지시, 2026-12-01). 가맹점 카드매출액 블록은 그 뒤 주간 브리핑에서 뺐다.
    * 글자 크기는 그대로 두고 덩어리 사이 간격만 조인다. 고친 뒤에는 인쇄 배치에서 둘째 블록의 아래 끝이 쪽 높이(약 1512px) 안인지 잰다.
    */
   .cb-section {
@@ -1526,4 +1526,478 @@ button {
 .mk-fx td:first-child {
   background: #dadada;
   font-size: 14px;
+}
+
+/*
+ * ─────────── 모바일 (휴대폰 폭 640px 이하) ───────────
+ * PC 배치를 그대로 줄이면 꼬리표와 본문이 좌우 두 칸이라 본문이 두세 글자 폭으로 찌그러지고, 여백이 겹겹이 쌓여 내용 폭이 좁아진다.
+ * 그래서 휴대폰에서는 — 여백을 줄이고 · 꼬리표를 본문 위로 올려 한 단으로 · 여러 열 배치(카드 · 그래프 · 차트 6개)를 한 열로 · 제목 글자는 한 단계 작게.
+ * 본문 글자는 16px 아래로 내리지 않는다(글자는 크게 — 사용자 취향). 화면 전용(screen)이라 인쇄 배치에는 손대지 않는다.
+ * SVG 차트의 좌표계는 CSS 로 못 바꿔 lib/useNarrow.ts 로 따로 좁힌다.
+ */
+@media screen and (max-width: 640px) {
+  /* 종이와 머리 */
+  .cb-sheet {
+    padding: 0 12px 20px;
+    border-radius: 14px;
+  }
+
+  .cb-hero {
+    margin: 0 -12px;
+    padding: 18px 14px 14px;
+    border-bottom-width: 3px;
+  }
+
+  .cb-hero-title {
+    font-size: 24px;
+  }
+
+  .cb-hero-basis {
+    font-size: 13.5px;
+  }
+
+  /* 바로가기 — 한 줄로 눕혀 옆으로 밀어 보고, 화면 위에 붙어 따라온다(글이 길어 어디서든 구간을 옮겨 갈 수 있게) */
+  .cb-nav {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    padding: 5px 6px;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(31, 42, 55, 0.14);
+  }
+
+  .cb-nav-title {
+    display: none;
+  }
+
+  .cb-nav-list {
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-top: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cb-nav-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cb-nav-list > li {
+    flex: none;
+  }
+
+  .cb-nav-item {
+    width: auto;
+    padding: 6px 9px;
+    white-space: nowrap;
+  }
+
+  .hh-nav-2,
+  .hh-nav-3 {
+    padding-left: 9px;
+  }
+
+  .cb-anchor {
+    scroll-margin-top: 58px;
+  }
+
+  /* 요약 상자 — 꼬리표를 본문 위로 */
+  .cb-summary {
+    margin-top: 14px;
+    padding: 14px 14px 16px;
+    border-radius: 12px;
+  }
+
+  .cb-summary-headline {
+    font-size: 19px;
+    line-height: 1.45;
+  }
+
+  .cb-summary-sub {
+    font-size: 16px;
+  }
+
+  .cb-summary-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .cb-summary-item {
+    font-size: 16px;
+  }
+
+  .cb-summary-item > :first-child {
+    margin-top: 10px;
+  }
+
+  .cb-summary-item:first-child > :first-child {
+    margin-top: 0;
+  }
+
+  /* 구간 머리 · 요약 한 줄 */
+  .cb-heading {
+    gap: 10px;
+    padding: 8px 12px;
+    font-size: 20px;
+  }
+
+  .cb-number {
+    width: 32px;
+    height: 32px;
+    font-size: 14.5px;
+  }
+
+  .cb-section-summary {
+    padding: 9px 12px;
+    font-size: 17px;
+  }
+
+  /* 해석 줄 — 꼬리표를 본문 위로 */
+  .cb-insight {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+
+  .cb-insight + .cb-insight {
+    margin-top: 8px;
+  }
+
+  .cb-insight > .cb-tag:empty {
+    display: none;
+  }
+
+  .cb-background .cb-tag:not(:empty) {
+    margin-bottom: 4px;
+  }
+
+  /* 블록 카드 */
+  .cb-block {
+    padding: 12px;
+  }
+
+  .cb-block-title {
+    margin: -12px -12px 0;
+    padding: 8px 12px;
+    font-size: 18px;
+  }
+
+  .cb-block-flow {
+    flex-basis: 100%;
+    padding-left: 0;
+    border-left: none;
+    font-size: 15.5px;
+  }
+
+  /* 블록의 수치 칸 — 두 열 격자로 가지런히(줄이 바뀐 칸에 세로 선과 들여쓰기가 남아 어긋나 보였다) */
+  .cb-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+
+  .cb-metrics > div {
+    min-width: 0;
+    padding: 0;
+    border-left: none;
+  }
+
+  /* 가계동향조사 — 카드 · 그래프는 한 열로 */
+  .hh-cards,
+  .hh-charts {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .hh-figure {
+    padding: 12px 10px 10px !important;
+  }
+
+  .hh-clause,
+  .hh-text,
+  .hh-card .hh-clause {
+    font-size: 16.5px;
+  }
+
+  .hh-tag {
+    font-size: 15px;
+  }
+
+  .hh-bullet-head {
+    padding: 10px 12px;
+  }
+
+  .hh-subs {
+    padding-left: 12px;
+    font-size: 16px;
+  }
+
+  .hh-fold {
+    margin-left: 12px;
+  }
+
+  .hh-h2 {
+    padding: 7px 12px;
+    font-size: 19.5px;
+  }
+
+  .hh-h3 {
+    font-size: 18.5px;
+  }
+
+  /* 주간 모니터링 — 보고서 1pt 를 1.22px 로(본문 13pt ≒ 16px). 차트 6개는 한 열로 크게, 환율표는 칸이 잘리지 않게 옆으로 밀어 본다 */
+  .wk-box,
+  .wk-outlook {
+    --wk-pt: 1.22px;
+  }
+
+  .wk-box {
+    padding: 12px 12px 14px;
+  }
+
+  .mk-title {
+    font-size: 19px;
+  }
+
+  .mk-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  .mk-fx {
+    min-width: 600px;
+  }
+}
+
+/*
+ * 좌우로 견주는 두 블록 (주간 브리핑의 내식 · 외식 — 사용자 지시, 2026-12-01). 가계동향조사의 짝 배치(.hh-pair)와 같은 생각이다.
+ * 블록 폭이 절반이라 블록 안에서는 글 아래에 차트를 두고, 차트를 카드 아래쪽에 붙여 글 줄 수가 달라도 두 차트가 수평으로 맞는다.
+ * 세로축 범위는 화면(ConsumptionBrief 의 sharedDomains)이 맞춘다. 좁은 화면에서는 위아래로 쌓고, 인쇄에서는 늘 좌우다.
+ */
+.cb-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media screen and (max-width: 1023px) {
+  .cb-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cb-block.cb-block-stacked {
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: auto 1fr auto;
+}
+
+.cb-block-stacked > :last-child {
+  align-self: end;
+}
+
+.cb-block-stacked .cb-block-text {
+  padding-right: 0;
+  border-right: none;
+}
+
+@media print {
+  .cb-blocks.cb-pair {
+    gap: 10px;
+  }
+
+  .cb-blocks.cb-pair > * + * {
+    margin-top: 0 !important;
+  }
+}
+
+/*
+ * 제목 아래 자료 출처 (사용자 지시, 2026-12-01) — 블록마다 되풀이하던 출처를 여기 한 번만 적는다.
+ * 참고용이라 본문보다 작은 글씨로 촘촘히 놓되, 흐리지 않게 글은 짙은 색으로 둔다. 넓은 화면에서는 두 열, 좁으면 한 열.
+ */
+.cb-ref {
+  margin-top: 14px;
+  border: 1.5px solid #9fb2c8;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #1f2937;
+  break-inside: avoid;
+}
+
+.cb-ref-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 8px 14px;
+}
+
+.cb-ref-row + .cb-ref-row {
+  border-top: 1px solid #d5deea;
+}
+
+.cb-ref-label {
+  font-weight: 700;
+  color: var(--cb-accent-deep);
+}
+
+/*
+ * 두 단으로 흘린다(격자가 아니라 단) — 격자로 두면 옆 칸의 항목이 두 줄일 때 같은 줄의 짧은 항목 아래가 비어
+ * 항목 사이에 빈 줄이 생긴 것처럼 보인다 (사용자 지적, 2026-12-01).
+ */
+.cb-ref-sources {
+  column-count: 2;
+  column-gap: 24px;
+}
+
+.cb-ref-sources > li {
+  position: relative;
+  padding-left: 10px;
+  break-inside: avoid;
+}
+
+.cb-ref-sources > li::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  font-weight: 700;
+}
+
+@media screen and (max-width: 900px) {
+  .cb-ref-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cb-ref-sources {
+    column-count: 1;
+  }
+}
+
+/* 품목별 월간환산 모음 — "전체" 구간 아래, 세 열 두 줄 */
+.cb-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 22px;
+  margin-top: 10px;
+}
+
+@media screen and (max-width: 900px) {
+  .cb-gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .cb-gallery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .cb-ref {
+    margin-top: 10px;
+    font-size: 13.5px;
+  }
+
+  .cb-ref-row {
+    padding: 6px 12px;
+  }
+
+  /*
+   * 인쇄 첫 쪽에 "전체" 구간의 품목별 월간환산 모음까지 담으려고(사용자 지시, 2026-12-01) 인쇄에서는 목록을 줄글로 잇는다 —
+   * 열로 나누면 긴 항목이 칸마다 줄을 바꿔 오히려 높아진다. 고친 뒤에는 인쇄본에서 모음이 첫 쪽에 남는지 확인한다.
+   */
+  .cb-ref-sources {
+    column-count: 1;
+  }
+
+  .cb-ref-sources > li {
+    display: inline;
+  }
+
+  .cb-ref-sources > li {
+    margin-right: 16px;
+    padding-left: 0;
+  }
+
+  .cb-ref-sources > li::before {
+    position: static;
+    margin-right: 3px;
+  }
+
+  .cb-gallery-grid {
+    gap: 6px 22px;
+    margin-top: 8px;
+  }
+}
+
+/* 휴대폰에서는 자료 출처를 인쇄본처럼 줄글로 이어 본문이 너무 아래로 밀리지 않게 한다 */
+@media screen and (max-width: 640px) {
+  .cb-ref {
+    font-size: 13.5px;
+  }
+
+  .cb-ref-row {
+    padding: 8px 12px;
+  }
+
+  .cb-ref-sources {
+    display: block;
+  }
+
+  .cb-ref-sources > li {
+    display: inline;
+  }
+
+  .cb-ref-sources > li {
+    margin-right: 12px;
+    padding-left: 0;
+  }
+
+  .cb-ref-sources > li::before {
+    position: static;
+    margin-right: 3px;
+  }
+}
+
+/* 접는 줄 — 휴대폰에서만 보인다. 누르면 자료 출처가 펼쳐진다 */
+.cb-ref-summary {
+  display: none;
+}
+
+@media screen and (max-width: 640px) {
+  .cb-ref-summary {
+    display: list-item;
+    padding: 9px 12px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--cb-accent-deep);
+    cursor: pointer;
+  }
+
+  .cb-ref[open] > .cb-ref-summary {
+    border-bottom: 1px solid #d5deea;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .cb-ref-label {
+    display: none;
+  }
+}
+
+/* 지표 카드의 막대 그림 — 카드가 두 장 이하일 때, 넓은 화면과 인쇄에서는 넓은 그림을 쓴다 (사용자 지시, 2026-12-01) */
+.cb-kpi-wide {
+  display: none;
+}
+
+@media print, screen and (min-width: 1280px) {
+  .cb-kpi-std {
+    display: none;
+  }
+
+  .cb-kpi-wide {
+    display: block;
+  }
 }

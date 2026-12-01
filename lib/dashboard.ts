@@ -1,5 +1,6 @@
 import { SERIES, USED_SERIES_IDS, type SeriesDef, type SeriesId } from "@/lib/catalog";
 import { thinForTransfer } from "@/lib/downsample";
+import { fetchBisPolicyRate } from "@/lib/sources/bis";
 import { fetchCnbcSeries, overlayCnbcLive } from "@/lib/sources/cnbc";
 import { EcosError, fetchEcosSeries, takeCallStats } from "@/lib/sources/ecos";
 import { fetchFredSeries } from "@/lib/sources/fred";
@@ -32,6 +33,15 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** 카드 전용 계열(recent)이 받는 구간 — 석 달 추세선과 전월대비에 넉넉한 길이 */
+const RECENT_DAYS = 130;
+/** BIS 정책금리가 받는 구간 — 금리 탭의 차트가 다른 계열처럼 1995년부터 그린다 (응답이 날짜 · 값 두 칸뿐이라 가볍다) */
+const POLICY_START = "1995-01-01";
+
 type Options = {
   /**
    * 이 날짜 이후만 받아온다 ("YYYY-MM-DD").
@@ -55,6 +65,9 @@ function fetchSeries(def: SeriesDef, options: Options): Promise<Point[]> {
     });
   }
   if (def.source === "fred") return fetchFredSeries(def.seriesId, options.since ?? def.start);
+  if (def.source === "bis") return fetchBisPolicyRate(def.area, options.since ?? POLICY_START);
+  // 카드 전용 계열은 최근 1년 일별 봉 한 번만 받아 최근 구간만 쓴다
+  if (def.recent) return fetchCnbcSeries(def.symbol, { since: options.since ?? daysAgo(RECENT_DAYS), scale: def.scale, recentOnly: true });
   return fetchCnbcSeries(def.symbol, { since: options.since, scale: def.scale });
 }
 
@@ -105,7 +118,7 @@ export async function getDashboardData(options: Options = {}): Promise<Dashboard
   await overlayCnbcLive(
     USED_SERIES_IDS.flatMap((id) => {
       const def: SeriesDef = SERIES[id];
-      return def.source === "cnbc" ? [{ id, symbol: def.symbol, scale: def.scale }] : [];
+      return def.source === "cnbc" ? [{ id, symbol: def.symbol, scale: def.scale, live: def.live }] : [];
     }),
     series
   );

@@ -52,6 +52,9 @@ export type Delta = {
 /** 요약 카드 한 장에 필요한 값. */
 export type IndicatorSummary = {
   id: string;
+  /** 묶음(금리 · 주가 · 환율 · 원자재가)과 그 안의 줄(한국 · 미국 …) — lib/catalog.ts 의 CardSpec */
+  group: string;
+  region: string;
   label: string;
   unit: string;
   value: number;

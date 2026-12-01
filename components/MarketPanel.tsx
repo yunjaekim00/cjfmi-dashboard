@@ -268,7 +268,8 @@ function BaselinePanel({
       : [];
 
   return (
-    <aside className="absolute left-full top-0 ml-5 w-[240px] rounded-lg border border-line bg-card px-3 py-2.5 text-[12px] text-ink-2">
+    // 넓은 화면에서는 차트 오른쪽 빈 칸에, 좁은 화면(휴대폰 · 태블릿)에서는 화면 밖으로 나가지 않게 차트 아래에 놓는다
+    <aside className="rounded-lg border border-line bg-card px-3 py-2.5 text-[12px] text-ink-2 xl:absolute xl:left-full xl:top-0 xl:ml-5 xl:w-[240px]">
       <p className="font-semibold text-ink">전주比 기준</p>
       <p className="mt-0.5 text-muted">지난 보고 때 저장된 값, 또는 그날 종가와 비교합니다.</p>
       <select
@@ -404,7 +405,7 @@ export function MarketPanel({
       </div>
 
       <div className="overflow-x-auto">
-        <div className="mk-grid min-w-[640px]">
+        <div className="mk-grid sm:min-w-[640px]">
           {CHART_SPECS.map((spec, index) => {
             const chart = charts.get(spec.id);
             return (
