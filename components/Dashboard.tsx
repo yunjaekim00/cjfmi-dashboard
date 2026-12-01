@@ -71,14 +71,18 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
         </nav>
 
         {/* 자동 갱신 표시·새로고침은 시장지표(금융/외환시장)용 — 실물경제 탭의 브리핑은 바뀌지 않아 헷갈리므로 숨긴다 (사용자 지시, 2026-11-30) */}
-        {group === "real" ? null : (
-          <LiveStatus
-            checkedAt={checkedAt}
-            refreshing={refreshing}
-            error={error}
-            onRefresh={refresh}
-          />
-        )}
+        <div className="flex flex-wrap items-center gap-4">
+          {group === "real" ? null : (
+            <LiveStatus
+              checkedAt={checkedAt}
+              refreshing={refreshing}
+              error={error}
+              onRefresh={refresh}
+            />
+          )}
+          {/* 만든 곳 — 화면 오른쪽 위 (사용자 지시, 2026-12-01) */}
+          <span className="text-[15px] font-bold tracking-tight text-ink">CJ미래경영연구원</span>
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-b border-line">

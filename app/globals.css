@@ -124,6 +124,16 @@ button {
   font-weight: 700;
 }
 
+/* 제목들은 CJ ONLYONE 600 (사용자 지시, 2026-12-01) — 머리 제목 · 구간 머리 · 블록 제목. 합성 굵기가 아니라 600 서체 파일 그대로 */
+.cb-hero-title,
+.cb-heading,
+.cb-block-title {
+  font-family:
+    var(--font-cj-onlyone-600), var(--font-cj-onlyone), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif !important;
+  font-weight: 600 !important;
+  font-synthesis: none;
+}
+
 /* 보고서 한 장 — 흰 바탕, 둥근 모서리, 옅은 그림자. 위쪽 색 띠는 두지 않는다(참고한 화면과 닮아 보여 뺐다 — 사용자 지시, 2026-12-01) */
 .cb-sheet {
   background: #fff;
@@ -136,7 +146,7 @@ button {
   overflow: hidden;
 }
 
-/* 머리 — 종이 위쪽을 가로지르는 옅은 그라데이션. 왼쪽에 제목, 오른쪽에 조회 정보 */
+/* 머리 — 흰 바탕에 제목, 아래에 굵은 남색 선. 옅은 그라데이션 바탕은 흐릿해 보여 걷어 냈다 (사용자 지시, 2026-12-01) */
 .cb-hero {
   display: flex;
   flex-wrap: wrap;
@@ -145,12 +155,8 @@ button {
   gap: 14px 24px;
   margin: 0 -32px;
   padding: 28px 32px 22px;
-  background:
-    radial-gradient(900px 220px at 0% 0%, rgba(0, 110, 205, 0.14), transparent 60%),
-    radial-gradient(700px 200px at 62% 0%, rgba(248, 166, 0, 0.13), transparent 60%),
-    radial-gradient(700px 200px at 100% 0%, rgba(239, 21, 30, 0.1), transparent 62%),
-    linear-gradient(180deg, #fbfdff 0%, #ffffff 100%);
-  border-bottom: 1px solid #e6ecf3;
+  background: #fff;
+  border-bottom: 4px solid var(--cb-accent);
 }
 
 .cb-kicker {
@@ -159,17 +165,16 @@ button {
   gap: 7px;
   padding: 4px 11px;
   border-radius: 999px;
-  background: #fff;
-  border: 1px solid var(--cb-tint-line);
-  color: var(--cb-accent-deep);
-  font-size: 12px;
+  background: var(--cb-accent);
+  color: #fff;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
 
 .cb-hero-title {
   margin-top: 10px;
-  font-size: 30px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.01em;
@@ -178,7 +183,7 @@ button {
 
 .cb-hero-basis {
   margin-top: 6px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   color: #4b5563;
 }
 
@@ -191,9 +196,9 @@ button {
 .cb-chip {
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1px solid #e3e8ef;
-  font-size: 12px;
+  background: #fff;
+  border: 1px solid #9fb2c8;
+  font-size: 14px;
   color: #4b5563;
 }
 
@@ -205,7 +210,7 @@ button {
   border-radius: 999px;
   background: var(--cb-accent);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   transition: background 0.15s ease;
 }
@@ -219,7 +224,7 @@ button {
   background: #fff;
   border: 1px solid var(--cb-accent);
   color: var(--cb-accent-deep);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -270,8 +275,7 @@ button {
 
   .cb-hero {
     margin: 0;
-    padding: 14px 18px 14px;
-    border-radius: 10px;
+    padding: 6px 0 12px;
   }
 
   .cb-hero-meta .cb-refresh,
@@ -302,6 +306,45 @@ button {
     border-right: 1.5px solid #d5deea;
   }
 
+  /*
+   * 첫 쪽에 머리 · 주요 특징 · 지표 카드 · "01 전체"의 두 블록(카드 이용금액 · 가맹점 카드매출액)까지 담는다 (사용자 지시, 2026-12-01).
+   * 글자 크기는 그대로 두고 덩어리 사이 간격만 조인다. 고친 뒤에는 인쇄 배치에서 둘째 블록의 아래 끝이 쪽 높이(약 1512px) 안인지 잰다.
+   */
+  .cb-section {
+    margin-top: 22px !important;
+  }
+
+  .cb-blocks {
+    margin-top: 10px !important;
+  }
+
+  .cb-blocks > * + * {
+    margin-top: 10px !important;
+  }
+
+  .cb-summary {
+    margin-top: 12px !important;
+    padding: 14px 22px !important;
+  }
+
+  .cb-summary-list {
+    margin-top: 10px !important;
+    padding-top: 10px !important;
+    gap: 4px !important;
+  }
+
+  .cb-kpis {
+    margin-top: 10px !important;
+  }
+
+  .cb-kpi {
+    padding: 10px 14px 8px !important;
+  }
+
+  .cb-block {
+    padding-bottom: 10px !important;
+  }
+
   /* 지표 카드는 한 줄로 */
   .cb-kpis {
     grid-auto-flow: column;
@@ -321,6 +364,7 @@ button {
   }
 
   .cb-heading,
+  .cb-block-title,
   .cb-section-summary,
   .cb-background {
     break-after: avoid;
@@ -346,11 +390,11 @@ button {
  *   상자·점선·알약 같은 장식은 줄이고, 블록마다 첫 줄(최근 흐름)만 굵게 해서 눈이 먼저 가게 한다
  */
 .cb .text-ink-2 {
-  color: #374151;
+  color: #1f2937;
 }
 
 .cb .text-muted {
-  color: #6b7280;
+  color: #4b5563;
 }
 
 /* 증감 수치 */
@@ -382,13 +426,13 @@ button {
   border-radius: 999px;
   background: var(--cb-accent);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .cb-summary-headline {
   margin-top: 10px;
-  font-size: 21px;
+  font-size: 23px;
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: -0.01em;
@@ -398,7 +442,7 @@ button {
 /* 총평 아래 — 지표 등락 동향 한 줄 */
 .cb-summary-sub {
   margin-top: 8px;
-  font-size: 15.5px;
+  font-size: 17.5px;
   font-weight: 500;
   line-height: 1.6;
   color: var(--cb-ink);
@@ -414,10 +458,10 @@ button {
 
 .cb-summary-item {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 136px minmax(0, 1fr);
   align-items: baseline;
   gap: 10px;
-  font-size: 15px;
+  font-size: 17px;
   color: var(--cb-ink);
 }
 
@@ -430,13 +474,13 @@ button {
 .cb-tag {
   justify-self: start;
   color: var(--cb-accent-deep);
-  font-size: 13.5px;
+  font-size: 15.5px;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .cb-tag-sm {
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .cb-line {
@@ -451,9 +495,10 @@ button {
  */
 .cb-block {
   background: #fff;
-  border: 2px solid #9fb2c8;
+  border: 2px solid #7f96b0;
   border-radius: 14px;
   padding: 16px 20px 14px;
+  overflow: hidden;
 }
 
 @media (min-width: 1024px) {
@@ -473,8 +518,12 @@ button {
 
 /* 구간 요약 한 줄 — 그 구간에서 가장 먼저 읽을 문장 */
 .cb-section-summary {
-  margin-top: 14px;
-  font-size: 17.5px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #eef5fc;
+  border-left: 5px solid var(--cb-accent);
+  border-radius: 0 10px 10px 0;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1.6;
   color: var(--cb-accent-deep);
@@ -484,20 +533,29 @@ button {
 .cb-background {
   margin-top: 8px;
   padding: 10px 14px;
-  border-left: 3px solid var(--cb-orange);
-  background: #fffaf0;
+  /* 옅은 주황 바탕은 흐릿해 보여 걷어 냈다 (사용자 지시, 2026-12-01) — 흰 바탕에 또렷한 테두리, 왼쪽에 남색 막대, "배경" 딱지는 남색 바탕 흰 글씨 */
+  border: 1.5px solid #7f96b0;
+  border-left: 5px solid var(--cb-accent);
+  background: #fff;
   border-radius: 0 10px 10px 0;
   display: grid;
   gap: 4px;
 }
 
+.cb-background .cb-tag:not(:empty) {
+  padding: 1px 12px;
+  border-radius: 999px;
+  background: var(--cb-accent);
+  color: #fff;
+}
+
 /* 해석 한 줄 — 꼬리표 + 문장 */
 .cb-insight {
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.7;
   color: var(--cb-ink);
 }
@@ -507,49 +565,75 @@ button {
 }
 
 .cb-insight-aside {
-  font-size: 13px;
-  color: #6b7280;
+  font-size: 15px;
+  color: #4b5563;
 }
 
 .cb-insight-aside .cb-tag {
-  color: #6b7280;
-  font-size: 13px;
+  color: #4b5563;
+  font-size: 15px;
   font-weight: 400;
 }
 
 /* 구간 머리 — 둥근 번호와 제목, 옅은 밑줄 위에 짧은 강조 막대 */
+/*
+ * 한눈에 구조가 보이게 (사용자 지시, 2026-12-01: "구조가 한눈에 안 보이고 흐리멍텅하다") — 세 층을 크기와 색으로 갈랐다.
+ *   1층 구간 머리: 파랑 띠에 흰 큰 글씨(짙은 남색은 전체가 어두워 보여 밝혔다 — 사용자 지시, 2026-12-01)   2층 블록 제목: 카드 맨 위를 가로지르는 옅은 파랑 띠   3층 본문: 꼬리표 + 문장
+ */
 .cb-heading {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 21px;
+  gap: 12px;
+  font-size: 25px;
   font-weight: 700;
-  padding-bottom: 10px;
-  border-bottom: 2px solid var(--cb-ink);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--cb-accent);
+  color: #fff;
+}
+
+/* 블록 제목 — 카드 맨 위를 가로지르는 띠 */
+.cb-block-title {
+  grid-column: 1 / -1;
+  margin: -16px -20px 0;
+  padding: 9px 20px;
+  background: #dbe9f8;
+  border-bottom: 2px solid #9fb2c8;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--cb-accent-deep);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+
+/* 블록 제목 옆의 최근 흐름 — 제목보다 작게, 세로 선으로 제목과 가른다 */
+.cb-block-flow {
+  padding-left: 14px;
+  border-left: 2px solid #7f96b0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--cb-ink);
 }
 
 .cb-number {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
+  flex: none;
   border-radius: 50%;
-  background: var(--cb-accent);
-  color: #fff;
-  font-size: 13px;
+  background: #fff;
+  color: var(--cb-accent);
+  font-size: 16px;
   font-weight: 700;
 }
 
 /* 왼쪽 바로가기 + 보고서 — 넓은 화면에서는 두 칸, 좁으면 바로가기가 위로 */
-.cb-number-1 {
-  background: var(--cb-red);
-}
-
-.cb-number-2 {
-  background: var(--cb-orange);
-}
+/* 번호 동그라미 색은 하나(파랑)로 통일 (사용자 지시, 2026-12-01) — 빨강·주황을 번갈아 쓰지 않는다 */
 
 .cb-layout {
   display: grid;
@@ -559,7 +643,7 @@ button {
 
 @media (min-width: 1180px) {
   .cb-layout {
-    grid-template-columns: 148px minmax(0, 1fr);
+    grid-template-columns: 172px minmax(0, 1fr);
     gap: 16px;
     align-items: start;
   }
@@ -582,7 +666,7 @@ button {
 }
 
 .cb-nav-title {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--cb-accent-deep);
   padding: 0 4px 6px;
@@ -609,7 +693,7 @@ button {
   width: 100%;
   padding: 5px 6px;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   text-align: left;
   color: var(--cb-ink);
@@ -622,7 +706,7 @@ button {
 }
 
 .cb-nav-no {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--cb-accent);
 }
 
@@ -643,7 +727,7 @@ button {
   width: 100%;
   padding: 3px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
   color: #4b5563;
 }
@@ -668,7 +752,7 @@ button {
   border: 1px solid var(--cb-accent);
   border-radius: 8px;
   background: #fff;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--cb-ink);
 }
 
@@ -677,12 +761,12 @@ button {
 }
 
 .cb-picker-caption {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--cb-accent-deep);
 }
 
 .cb-picker-caret {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--cb-accent-deep);
 }
 
@@ -709,7 +793,7 @@ button {
   width: 100%;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 13.5px;
+  font-size: 15.5px;
   text-align: left;
   white-space: nowrap;
   color: var(--cb-ink);
@@ -727,7 +811,7 @@ button {
 }
 
 .cb-picker-tag {
-  font-size: 10.5px;
+  font-size: 12.5px;
   padding: 1px 6px;
   border-radius: 999px;
   background: rgba(0, 110, 205, 0.12);

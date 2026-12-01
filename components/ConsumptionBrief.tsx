@@ -88,14 +88,17 @@ function useBrief() {
 const INK = "#111827";
 const ACCENT = "#006ecd";
 /* 막대는 밝게 — 어둡다는 지적(사용자, 2026-11-30)에 따라 연회색 막대에 최근 값만 청록으로 */
-const BAR = "#d3dbe6";
+/* 회색 막대와 짙은 파랑이 어둡다는 지적(사용자, 2026-12-01)에 따라 막대는 옅은 하늘색, 최근 값 막대는 밝은 파랑으로 */
+const BAR = "#cfe4f9";
 const BAR_LAST = "#006ecd";
+/** 최근 값 막대 — 선·글씨의 파랑(BAR_LAST)보다 한 단계 밝게 */
+const BAR_NOW = "#2f97f2";
 const AXIS = "#9ca3af";
-const LINE_COLORS = ["#f08300", "#ef151e", "#6b7280"];
+const LINE_COLORS = ["#ff8a00", "#ef151e", "#6b7280"];
 /** 주인공이 아닌 선 — 주간 브리핑에서 카드 지표와 견주는 지표 */
 const MUTED_LINE = "#8a94a3";
 /** 주인공 막대 — 연회색 대신 옅은 파랑(최근 값은 그대로 진한 파랑) */
-const MAIN_BAR = "#a5cdf0";
+const MAIN_BAR = "#a9d3f7";
 
 const TONE_COLOR: Record<BriefTone, string> = {
   up: "var(--up)",
@@ -130,13 +133,13 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
     if (state.status === "error") {
       return (
         <div className="cb flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-5 py-6">
-          <p className="text-[13px]">
+          <p className="text-[15px]">
             소비동향 브리핑을 불러오지 못했습니다 : {state.error}
           </p>
           <button
             type="button"
             onClick={reload}
-            className="rounded-md border border-line bg-card px-3 py-1 text-[12px] hover:bg-[#f1f1f1]"
+            className="rounded-md border border-line bg-card px-3 py-1 text-[14px] hover:bg-[#f1f1f1]"
           >
             다시 시도
           </button>
@@ -148,7 +151,7 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
         className="cb rounded-2xl border border-line bg-card px-5 py-6"
         aria-busy
       >
-        <p className="text-[13px]">
+        <p className="text-[15px]">
           소매판매·서비스업생산·카드 이용금액·민간소비 자료를 모아 최근 동향을
           정리하는 중입니다…
         </p>
@@ -160,7 +163,7 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
             />
           ))}
         </div>
-        <p className="mt-3 text-[12px] text-muted">
+        <p className="mt-3 text-[14px] text-muted">
           처음에는 20초쯤 걸립니다. 받은 뒤에는 6시간 동안 바로 열립니다.
         </p>
       </div>
@@ -182,12 +185,12 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
   return (
     <div className="cb space-y-4">
       {state.status === "error" ? (
-        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[12px]">
+        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[14px]">
           새로 받지 못했습니다 : {state.error}
         </p>
       ) : null}
       {data.stale ? (
-        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[12px]">
+        <p className="rounded-xl border border-line bg-[#fff8e6] px-4 py-2 text-[14px]">
           {data.stale}
         </p>
       ) : null}
@@ -253,13 +256,13 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
               />
             ))}
             <OthersTable rows={view.others} number={view.sections.length + 1} />
-            <ul className="mt-5 space-y-1 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-2">
+            <ul className="mt-5 space-y-1 border-t border-line pt-3 text-[14px] leading-relaxed text-ink-2">
               {view.notes.map((note, index) => (
                 <li key={index}>※ {note}</li>
               ))}
             </ul>
             {view.references?.length ? (
-              <div className="mt-3 text-[12px] leading-relaxed text-ink-2">
+              <div className="mt-3 text-[14px] leading-relaxed text-ink-2">
                 <p className="cb-bold">참고 자료([배경] 출처)</p>
                 <ul className="mt-1 space-y-0.5">
                   {view.references.map((ref) => (
@@ -278,7 +281,7 @@ export function ConsumptionBrief({ mode }: { mode: BriefMode }) {
           </article>
         </div>
       ) : (
-        <p className="rounded-2xl border border-dashed border-line bg-card px-5 py-10 text-center text-[13px] text-muted">
+        <p className="rounded-2xl border border-dashed border-line bg-card px-5 py-10 text-center text-[15px] text-muted">
           {MODE_LABEL[mode]} 브리핑을 만들 자료가 부족합니다.
         </p>
       )}
@@ -537,9 +540,9 @@ function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
         >
           <div className="flex items-end gap-3">
             <div className="min-w-0 shrink-0">
-              <p className="cb-bold text-[13px]">{kpi.label}</p>
+              <p className="cb-bold text-[15px]">{kpi.label}</p>
               <p
-                className="cb-bold tabular mt-1 text-[28px] leading-none"
+                className="cb-bold tabular mt-1 text-[30px] leading-none"
                 style={{
                   color:
                     TONE_COLOR[kpi.tone] === INK ? INK : TONE_COLOR[kpi.tone],
@@ -547,14 +550,14 @@ function KpiStrip({ kpis }: { kpis: BriefKpi[] }) {
               >
                 {kpi.value}
               </p>
-              <p className="mt-1 text-[11px] text-ink-2">{kpi.caption}</p>
+              <p className="mt-1 text-[13px] text-ink-2">{kpi.caption}</p>
             </div>
             <div className="min-w-0 flex-1">
               <MiniBars periods={kpi.periods} values={kpi.values} />
             </div>
           </div>
           {kpi.footnote ? (
-            <p className="mt-2 border-t border-dotted border-[#cfdbe8] pt-1.5 text-[11px] leading-relaxed text-ink-2">
+            <p className="mt-2 border-t border-dotted border-[#cfdbe8] pt-1.5 text-[13px] leading-relaxed text-ink-2">
               {kpi.footnote}
             </p>
           ) : null}
@@ -572,11 +575,11 @@ function MiniBars({
   values: Array<number | null>;
 }) {
   const width = 200;
-  const height = 92;
+  const height = 94;
   // 위아래에 값 라벨 한 줄씩, 맨 아래에 기간 글자 한 줄 — 서로 겹치지 않게 자리를 따로 잡는다
-  const top = 14;
-  const labelRoom = 11;
-  const axisRoom = 13;
+  const top = 16;
+  const labelRoom = 13;
+  const axisRoom = 15;
   const plotBottom = height - axisRoom - labelRoom;
   const numbers = values.filter((v): v is number => v !== null);
   const max = Math.max(0, ...numbers);
@@ -613,13 +616,13 @@ function MiniBars({
               y={barTop}
               width={barWidth}
               height={barHeight}
-              fill={last ? BAR_LAST : BAR}
+              fill={last ? BAR_NOW : BAR}
             />
             <text
               x={x + barWidth / 2}
-              y={value >= 0 ? barTop - 3 : barTop + barHeight + 9}
+              y={value >= 0 ? barTop - 3 : barTop + barHeight + 11}
               textAnchor="middle"
-              fontSize={10}
+              fontSize={12}
               fontWeight={last ? 700 : 400}
               fill={INK}
             >
@@ -629,7 +632,7 @@ function MiniBars({
               x={x + barWidth / 2}
               y={height - 2}
               textAnchor="middle"
-              fontSize={9.5}
+              fontSize={11.5}
               fill="var(--ink-2)"
             >
               {periods[index]}
@@ -649,7 +652,7 @@ function SectionBlock({
   number: number;
 }) {
   return (
-    <section className="cb-anchor mt-7" id={sectionAnchor(section.id)}>
+    <section className="cb-section cb-anchor mt-10" id={sectionAnchor(section.id)}>
       <h3 className="cb-heading">
         <span className={`cb-number cb-number-${(number - 1) % 3}`}>{String(number).padStart(2, "0")}</span>
         {section.title}
@@ -669,7 +672,7 @@ function SectionBlock({
           ))}
         </ul>
       ) : null}
-      <div className="mt-3 space-y-3">
+      <div className="cb-blocks mt-4 space-y-4">
         {section.blocks.map((block, index) => (
           <BlockRow
             key={block.title}
@@ -686,6 +689,8 @@ function SectionBlock({
 function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
   // 차트가 둘이면 글 폭을 줄이고 차트 자리를 넓힌다 (사용자 지시, 2026-11-30)
   const paired = (block.charts?.length ?? 0) > 1;
+  const flow = block.insights.find((insight) => insight.tag === "최근 흐름");
+  const insights = block.insights.filter((insight) => insight !== flow);
   return (
     <div
       id={anchor}
@@ -695,31 +700,32 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
           : "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]"
       }`}
     >
+      {/* 최근 흐름은 본문이 아니라 블록 제목 옆에 적는다 (사용자 지시, 2026-12-01) */}
+      <h4 className="cb-block-title">
+        <span>{block.title}</span>
+        {flow ? (
+          <span className="cb-block-flow">
+            <Parens text={flow.text} />
+          </span>
+        ) : null}
+      </h4>
       <div className="cb-block-text">
-        <h4 className="cb-bold text-[16.5px]">
-          <span
-            className="mr-1.5 inline-block h-2 w-2 translate-y-[-1px] rounded-sm"
-            style={{ background: ACCENT }}
-            aria-hidden
-          />
-          {block.title}
-        </h4>
-        <dl className="mt-2 flex flex-wrap gap-y-2 border-y border-line py-2">
+        <dl className="flex flex-wrap gap-y-2 border-y border-line py-2">
           {block.metrics.map((metric, index) => (
             <div
               key={metric.label}
-              className={`min-w-[120px] flex-1 px-3 ${index ? "border-l border-line" : "pl-0"}`}
+              className={`min-w-[140px] flex-1 px-3 ${index ? "border-l border-line" : "pl-0"}`}
             >
-              <dt className="text-[12px] leading-tight text-ink-2">
+              <dt className="text-[14px] leading-tight text-ink-2">
                 {metric.label}
               </dt>
               <dd
-                className="cb-bold tabular text-[18px]"
+                className="cb-bold tabular text-[22px]"
                 style={{ color: TONE_COLOR[metric.tone] }}
               >
                 {metric.value}
                 {metric.sub ? (
-                  <span className="ml-1.5 text-[12px] font-normal text-ink-2">
+                  <span className="block text-[14px] font-normal leading-tight text-ink-2">
                     {metric.sub}
                   </span>
                 ) : null}
@@ -728,11 +734,11 @@ function BlockRow({ block, anchor }: { block: BriefBlock; anchor: string }) {
           ))}
         </dl>
         <ul className="mt-2 space-y-1">
-          {block.insights.map((insight, index) => (
-            <InsightLine key={index} insight={insight} lead={index === 0} />
+          {insights.map((insight, index) => (
+            <InsightLine key={index} insight={insight} lead={false} />
           ))}
         </ul>
-        <p className="mt-2 text-[12px] text-muted">자료: {block.source}</p>
+        <p className="mt-2 text-[14px] text-muted">자료: {block.source}</p>
       </div>
       <div>
         {block.charts && block.charts.length > 1 ? (
@@ -782,6 +788,7 @@ function InsightLine({
  * 글자가 겹치지 않게(사용자 지시, 2026-11-30): 그림 영역 아래에 음수 값 라벨 한 줄과 축 글자 한 줄의 자리를 따로 두고,
  * 선 끝 라벨은 오른쪽 여백에 모아 서로 11px 이상 떨어뜨리며, 막대 값 라벨이 촘촘하면 하나 걸러 적는다(최근 값은 늘 적는다).
  */
+
 function ComboChart({
   chart,
   compact = false,
@@ -791,14 +798,14 @@ function ComboChart({
 }) {
   // compact: 한 자리에 둘을 나란히 놓을 때 — 그림 폭이 절반이라 좌표계를 좁혀 글자가 작아지지 않게 하고, 라벨을 솎는다
   const width = compact ? 250 : 460;
-  const height = compact ? 196 : 214;
+  const height = compact ? 192 : 234;
   const padLeft = 4;
-  const padRight = compact ? 34 : 40;
+  const padRight = compact ? 42 : 48;
   const events = chart.events ?? [];
   // 사건 이름표가 있으면 위에 두 줄(엇갈려 적는다)의 자리를 더 둔다
-  const top = events.length ? 44 : 24;
-  const labelRoom = 12;
-  const axisRoom = 16;
+  const top = events.length ? 50 : 26;
+  const labelRoom = 14;
+  const axisRoom = 19;
   const plotBottom = height - axisRoom - labelRoom;
   const all = [
     ...chart.bar.values,
@@ -806,7 +813,7 @@ function ComboChart({
   ].filter((v): v is number => v !== null);
   if (!all.length)
     return (
-      <p className="text-[12px] text-muted">차트로 그릴 자료가 없습니다.</p>
+      <p className="text-[14px] text-muted">차트로 그릴 자료가 없습니다.</p>
     );
   // 세로 범위는 막대(주 지표)가 정한다 — 견주는 선(특히 명절이 끼면 크게 튀는 카드 업종 지표)이 막대를 납작하게 누르지 않게,
   // 선은 막대 범위의 2.5배까지만 범위에 넣고 그 밖의 값은 가장자리에 붙여 그린다(끝 값 라벨은 실제 값).
@@ -826,8 +833,8 @@ function ComboChart({
     -1,
   );
   // 축 글자와 막대 값 라벨은 자리가 좁으면 건너뛰며 적는다 (글자 한 개에 필요한 폭으로 어림)
-  const axisEvery = Math.max(1, Math.ceil(30 / slot));
-  const valueEvery = compact ? Infinity : Math.max(1, Math.ceil(27 / slot));
+  const axisEvery = Math.max(1, Math.ceil(37 / slot));
+  const valueEvery = compact ? Infinity : Math.max(1, Math.ceil(33 / slot));
 
   // 선으로 그릴 계열 — allLines 면 주 지표도 선(파랑 실선)으로 그린다
   const allLines = chart.allLines === true;
@@ -876,7 +883,7 @@ function ComboChart({
     .sort((a, b) => a.y - b.y);
   const labelY: number[] = [];
   lineEnds.forEach((item, i) => {
-    labelY[i] = Math.max(item.y + 3, i ? labelY[i - 1] + 11 : top - 6);
+    labelY[i] = Math.max(item.y + 3, i ? labelY[i - 1] + 13 : top - 6);
   });
   // 아래로 밀려 그림 밖으로 나가면 통째로 올린다
   const overflow = labelY.length
@@ -888,17 +895,17 @@ function ComboChart({
   return (
     <figure>
       {chart.title ? (
-        <p className="cb-bold mb-1 text-[12.5px]" style={{ color: ACCENT }}>
+        <p className="cb-bold mb-1 text-[14.5px]" style={{ color: ACCENT }}>
           {chart.title}
         </p>
       ) : null}
-      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] text-ink-2">
+      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[14px] text-ink-2">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {allLines ? null : (
             <span className="inline-flex items-center gap-1">
               <span
                 className="inline-block h-2.5 w-2.5"
-                style={{ background: BAR_LAST }}
+                style={{ background: BAR_NOW }}
               />
               {chart.bar.label}
             </span>
@@ -906,7 +913,7 @@ function ComboChart({
           {lineSeries.map((line) => (
             <span key={line.label} className="inline-flex items-center gap-1">
               <span
-                className="inline-block h-0.5 w-4"
+                className="inline-block h-[3px] w-5"
                 style={{ background: line.color }}
               />
               {line.label}
@@ -940,7 +947,7 @@ function ComboChart({
                 y={barTop}
                 width={barWidth}
                 height={barHeight}
-                fill={index === lastBar ? BAR_LAST : isMain(chart.bar.label) ? MAIN_BAR : BAR}
+                fill={index === lastBar ? BAR_NOW : isMain(chart.bar.label) ? MAIN_BAR : BAR}
               />
             </g>
           );
@@ -996,7 +1003,7 @@ function ComboChart({
               <text
                 x={labelX}
                 y={labelY[i]}
-                fontSize={10.5}
+                fontSize={12.5}
                 fontWeight={700}
                 fill={color}
               >
@@ -1045,13 +1052,13 @@ function ComboChart({
                     x={
                       anchor === "start" ? x - 2 : anchor === "end" ? x + 2 : x
                     }
-                    y={order % 2 ? 22 : 11}
+                    y={order % 2 ? 26 : 13}
                     textAnchor={anchor}
-                    fontSize={compact ? 9.5 : 10}
+                    fontSize={compact ? 11.5 : 12}
                     fontWeight={item.past ? 400 : 700}
                     fill={color}
                   >
-                    {compact && text.length > 9 ? `${text.slice(0, 8)}…` : text}
+                    {compact && text.length > 8 ? `${text.slice(0, 7)}…` : text}
                   </text>
                 </g>
               );
@@ -1072,9 +1079,9 @@ function ComboChart({
               key={`label-${index}`}
               className="cb-chart-label"
               x={cx(index)}
-              y={value >= 0 ? barTop - 4 : barTop + barHeight + 10}
+              y={value >= 0 ? barTop - 4 : barTop + barHeight + 12}
               textAnchor="middle"
-              fontSize={10.5}
+              fontSize={12.5}
               fontWeight={index === lastBar ? 700 : 400}
               fill={INK}
             >
@@ -1086,10 +1093,11 @@ function ComboChart({
           (n - 1 - index) % axisEvery === 0 ? (
             <text
               key={index}
-              x={cx(index)}
+              // 맨 왼쪽 글자는 그림 밖으로 잘리지 않게 왼쪽 맞춤
+              x={cx(index) < 18 ? 0 : cx(index)}
               y={height - 4}
-              textAnchor="middle"
-              fontSize={10.5}
+              textAnchor={cx(index) < 18 ? "start" : "middle"}
+              fontSize={12.5}
               fill="var(--ink-2)"
             >
               {label}
@@ -1097,14 +1105,16 @@ function ComboChart({
           ) : null,
         )}
       </svg>
+      {/* 나란히 놓인 차트는 단위와 각주를 한 줄에 — 인쇄 첫 쪽에 "가맹점 카드매출액 : 전체"까지 담으려고 줄 수를 줄였다 (사용자 지시, 2026-12-01) */}
       {compact ? (
-        <p className="text-[11.5px] text-muted">({chart.unit})</p>
-      ) : null}
-      {chart.note ? (
-        <p className="text-[11px] text-muted">※ {chart.note}</p>
+        <p className="text-[13px] text-muted">
+          ({chart.unit}){chart.note ? ` ※ ${chart.note}` : ""}
+        </p>
+      ) : chart.note ? (
+        <p className="text-[13px] text-muted">※ {chart.note}</p>
       ) : null}
       {chart.provisional ? (
-        <p className="text-[11px] text-muted">※ {chart.provisional}</p>
+        <p className="text-[13px] text-muted">※ {chart.provisional}</p>
       ) : null}
     </figure>
   );
@@ -1119,15 +1129,15 @@ function OthersTable({
 }) {
   if (!rows.length) return null;
   return (
-    <section className="cb-anchor mt-7" id={sectionAnchor("others")}>
+    <section className="cb-section cb-anchor mt-10" id={sectionAnchor("others")}>
       <h3 className="cb-heading">
         <span className={`cb-number cb-number-${(number - 1) % 3}`}>{String(number).padStart(2, "0")}</span>그
         밖의 품목 · 업종
       </h3>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[720px] border-b-2 border-[#006ecd] text-[13px]">
+        <table className="w-full min-w-[720px] border-b-2 border-[#006ecd] text-[15px]">
           <thead>
-            <tr className="bg-[#eef5fc] text-left text-[12px]">
+            <tr className="bg-[#eef5fc] text-left text-[14px]">
               <th className="cb-bold px-3 py-1.5">구분</th>
               <th className="cb-bold px-2 py-1.5">품목 · 업종</th>
               <th className="cb-bold px-2 py-1.5 text-right">최근 (%)</th>
@@ -1151,7 +1161,7 @@ function OthersTable({
                 </td>
                 <td className="px-2 py-1.5">
                   {row.label}{" "}
-                  <span className="text-[11px] text-ink-2">({row.period})</span>
+                  <span className="text-[13px] text-ink-2">({row.period})</span>
                 </td>
                 <td
                   className="cb-bold tabular px-2 py-1.5 text-right"
@@ -1177,7 +1187,7 @@ function OthersTable({
           </tbody>
         </table>
       </div>
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="mt-1 text-[13px] text-muted">
         단기 평균은 최근 3개 기간, 장기 평균은 1년(월 12 · 분기 4 · 주 13개
         기간).
       </p>

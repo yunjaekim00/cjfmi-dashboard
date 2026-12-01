@@ -97,13 +97,13 @@ const IND: Record<string, Indicator> = {
   "service.education": { name: "교육 서비스업", src: { kind: "service", code: "I51AJ" } },
   // 카드 이용금액(신한카드, 나우캐스트) — 월간환산
   "card.total": { name: "카드 이용금액", src: { kind: "card", code: null } },
-  "card.food": { name: "카드 · 식료품 및 음료", src: { kind: "card", code: "01" } },
-  "card.dining": { name: "카드 · 음식 및 음료서비스", src: { kind: "card", code: "111" } },
-  "card.fashion": { name: "카드 · 의류 및 신발", src: { kind: "card", code: "03" } },
-  "card.leisure": { name: "카드 · 오락 스포츠 및 문화", src: { kind: "card", code: "09" } },
-  "card.lodging": { name: "카드 · 숙박 서비스", src: { kind: "card", code: "112" } },
-  "card.health": { name: "카드 · 보건", src: { kind: "card", code: "06" } },
-  "card.education": { name: "카드 · 교육서비스", src: { kind: "card", code: "10" } },
+  "card.food": { name: "식료품 및 음료(카드)", src: { kind: "card", code: "01" } },
+  "card.dining": { name: "음식 및 음료서비스(카드)", src: { kind: "card", code: "111" } },
+  "card.fashion": { name: "의류 및 신발(카드)", src: { kind: "card", code: "03" } },
+  "card.leisure": { name: "오락 스포츠 및 문화(카드)", src: { kind: "card", code: "09" } },
+  "card.lodging": { name: "숙박 서비스(카드)", src: { kind: "card", code: "112" } },
+  "card.health": { name: "보건(카드)", src: { kind: "card", code: "06" } },
+  "card.education": { name: "교육서비스(카드)", src: { kind: "card", code: "10" } },
   // 국민계정(분기, 원계열 명목) — 카드 지출·경상지수와 같은 명목 기준. 명목은 속보 때 나오지 않아 실질보다 한 분기 늦다
   "na.private": { name: "민간소비(명목)", src: { kind: "na", table: "200Y109", code: "1010110" } },
   // 가계의 형태별 최종소비지출(원계열, 명목) — 재화는 내구재·준내구재·비내구재, 그리고 서비스 (사용자 지시, 2026-11-30)
@@ -157,13 +157,13 @@ const WEEKLY_INDUSTRIES: Array<{ code: string; short: string }> = [
 ];
 const WEEKLY_NAMES: Record<string, string> = Object.fromEntries(
   WEEKLY_INDUSTRIES.flatMap(({ code, short }) => {
-    const card = code === "total" ? "카드 이용금액" : `카드 · ${short}`;
-    const merchant = code === "total" ? "가맹점 카드매출액" : `가맹점 · ${short}`;
+    // 업종 이름을 앞에, 출처는 괄호로 뒤에 — "음식·음료서비스(카드)" (사용자 지시, 2026-12-01: "카드 · 음식…" 꼴을 바꿨다)
+    const total = code === "total";
     return [
-      [`wk.card.${code}`, card],
-      [`wk.card.${code}.ma4`, `${card} 4주 평균`],
-      [`wk.merchant.${code}`, merchant],
-      [`wk.merchant.${code}.ma4`, `${merchant} 4주 평균`],
+      [`wk.card.${code}`, total ? "카드 이용금액" : `${short}(카드)`],
+      [`wk.card.${code}.ma4`, total ? "카드 이용금액 4주 평균" : `${short} 4주 평균(카드)`],
+      [`wk.merchant.${code}`, total ? "가맹점 카드매출액" : `${short}(가맹점)`],
+      [`wk.merchant.${code}.ma4`, total ? "가맹점 카드매출액 4주 평균" : `${short} 4주 평균(가맹점)`],
     ];
   })
 );
@@ -1025,8 +1025,8 @@ function sectionOf(spec: SectionSpec, ctx: Ctx): BriefSection | null {
     const series = ctx.get(block.primary);
     const latest = series.at(-1)!;
     const previous = series.at(-2)!;
-    // 주간의 식품·패션·여가는 제목에 "(카드 기준)"을 적었으므로 요약 줄에서는 "카드 · " 머리말을 뗀다 (사용자 지시, 2026-11-30)
-    const name = ctx.mode === "weekly" && spec.id !== "total" ? nameOf(block.primary).replace(/^카드 · /, "") : nameOf(block.primary);
+    // 주간의 식품·패션·여가는 제목에 "(카드 기준)"을 적었으므로 요약 줄에서는 "카드 · " 꼬리표를 뗀다 (사용자 지시, 2026-11-30)
+    const name = ctx.mode === "weekly" && spec.id !== "total" ? nameOf(block.primary).replace(/\(카드\)$/, "") : nameOf(block.primary);
     return { name, latest, move: moveOf(latest.v, previous.v) };
   });
   const signs = new Set(parts.map((part) => Math.sign(part.latest.v)));
@@ -1082,7 +1082,7 @@ function otherRowOf(item: { group: string; key: string }, ctx: Ctx): BriefOtherR
   const avg = (n: number) => (series.length >= n ? Number(mean(series.slice(-n).map((x) => x.v)).toFixed(1)) : null);
   return {
     group: item.group,
-    label: nameOf(item.key).replace(/^(카드|가맹점) · /, ""),
+    label: nameOf(item.key).replace(/\((카드|가맹점)\)$/, ""),
     period: ctx.words.periodText(latest.p),
     latest: latest.v,
     previous: previous?.v ?? null,
@@ -1565,7 +1565,7 @@ function priceBlockOf(prices: PriceWeek[], ctx: Ctx, periods13: string[]): { blo
         unit: "%, YoY",
         periods: periods13.map(words.chartLabel),
         bar: { label: "농축수산물 소매가(품목 중앙값)", values: periods13.map((p) => byP.get(p) ?? null) },
-        lines: [{ label: "카드 · 식료품·음료", values: periods13.map((p) => cardByP.get(p) ?? null) }],
+        lines: [{ label: "식료품·음료(카드)", values: periods13.map((p) => cardByP.get(p) ?? null) }],
         events: eventsFor(periods13, "weekly"),
       },
     },

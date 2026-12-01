@@ -35,6 +35,18 @@ const cjOnlyOne400 = localFont({
   preload: false,
 });
 
+/**
+ * 600 굵기 — 국내 소비동향 브리핑의 제목(머리 제목 · 구간 머리 · 블록 제목)에만 쓴다 (사용자 지시, 2026-12-01).
+ * 300·400 과 같은 이유로 별도 서체 가족으로 둔다.
+ */
+const cjOnlyOne600 = localFont({
+  src: "../fonts/CJ_ONLYONE_FONT/CJ_ONLYONE_600.ttf",
+  weight: "600",
+  variable: "--font-cj-onlyone-600",
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: "경제 지표 대시보드",
   description: "한국은행·FRED 데이터를 모아 보는 거시 경제 지표 대시보드",
@@ -42,7 +54,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={`${geistSans.variable} ${cjOnlyOne.variable} ${cjOnlyOne400.variable} h-full`}>
+    <html lang="ko" className={`${geistSans.variable} ${cjOnlyOne.variable} ${cjOnlyOne400.variable} ${cjOnlyOne600.variable} h-full`}>
       <body className="min-h-full">{children}</body>
     </html>
   );
