@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import localFont from "next/font/local";
 
@@ -50,6 +50,13 @@ const cjOnlyOne600 = localFont({
 export const metadata: Metadata = {
   title: "경제 지표 대시보드",
   description: "한국은행·FRED 데이터를 모아 보는 거시 경제 지표 대시보드",
+  // 아이폰에서 "홈 화면에 추가"했을 때 — 아이콘 아래 이름과, 주소창 없이 앱처럼 열리게 (아이콘은 app/apple-icon.png, 안드로이드는 app/manifest.ts)
+  appleWebApp: { capable: true, title: "CJ FMI", statusBarStyle: "default" },
+};
+
+/** 휴대폰 브라우저의 주소창 · 상태줄 색 — 아이콘과 같은 파랑 */
+export const viewport: Viewport = {
+  themeColor: "#006ecd",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
