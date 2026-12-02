@@ -386,10 +386,12 @@ function chartXml(
 
   const { windowStart } = marketWindow(market.asOf);
   const scale = yScale(chart.points.map((p) => p.value));
-  const xMin = serial(windowStart);
   const xMax = serial(market.asOf);
   // 눈금 네 개(창의 처음 · 1/3 · 2/3 · 끝) — 보고서 차트가 기간의 1/3(일 단위)을 간격으로 쓴다. 다섯 개면 Excel 이 글자를 기울이거나 자른다
-  const tickUnit = Math.max(1, Math.floor((xMax - xMin) / 3));
+  const tickUnit = Math.max(1, Math.floor((xMax - serial(windowStart)) / 3));
+  // 축의 시작을 "끝 − 간격 × 3"으로 맞춘다 — 창(364일)이 3 으로 나누어떨어지지 않아 마지막 눈금이 기준일 하루 전(12/2)으로
+  // 찍히던 것을 막는다(사용자 지시, 2026-12-03: 마지막 눈금은 당일). 창의 첫 하루이틀이 축 밖으로 나갈 뿐이다
+  const xMin = xMax - tickUnit * 3;
   const yFormat = scale.decimals === 0 ? `#,##0_);[Red]\\(#,##0\\)` : `#,##0.${"0".repeat(scale.decimals)}_);[Red]\\(#,##0.${"0".repeat(scale.decimals)}\\)`;
 
   const [px, py, pw, ph] = ref.plot;
