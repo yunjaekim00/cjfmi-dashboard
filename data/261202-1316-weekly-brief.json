@@ -1,0 +1,183 @@
+{
+  "weekStart": "2026-11-25",
+  "weekEnd": "2026-12-02",
+  "generatedAt": "2026-12-02T13:16:46+09:00",
+  "model": "claude-code",
+  "issue": {
+    "headline": "트럼프 정부의 엔비디아 지분 확보 검토 보도와 젠슨 황 의회 증언으로 AI 투자심리 회복, 美 ISM 제조업·구인건수 예상 상회로 12월 기준금리 인상 전망 강화",
+    "points": [
+      "젠슨 황은 하원 비공개 증언(1일)에서 기밀 유출 의혹을 부인, 트럼프 정부의 엔비디아 지분 확보 검토 보도(Semafor)와 모건스탠리의 반도체 조정 마무리 평가로 AI 수익성 우려 완화",
+      "美 11월 ISM 제조업 PMI는 55.4로 예상(55.0)을 웃돌고 10월 구인건수도 773.9만건(24.5월來 최대)으로 증가, 9일 FOMC의 기준금리 0.25%p 인상 전망 공고화"
+    ]
+  },
+  "outlook": "시장은 젠슨 황 상원 청문회(3일)·美 11월 고용(4일)과 FOMC(9일) 기준금리 결정에 주목",
+  "reaction": {
+    "headline": "AI 투자심리 회복에 韓美 증시 반등, 美 지표 호조·유가 급등에 시장금리 {{↑}}",
+    "items": [
+      {
+        "category": "원자재",
+        "text": "{{WTI}}는 OPEC+의 내년 산유량 합의 불발(29일)로 밀린 뒤 호르무즈 유조선 3척 기뢰 피격과 후티의 사우디 가스시설 공격(1일)에 {{급반등}}"
+      },
+      {
+        "category": "금리",
+        "text": "{{美}}는 ISM 제조업·구인건수 호조와 유가 급등에 따른 기준금리 인상 전망 강화로 {{큰 폭 상승}}, {{韓}}도 증시 강세發 안전자산 선호 약화에 {{동반 오름세}}"
+      },
+      {
+        "category": "주가",
+        "text": "{{S&P500}}은 11월 급락 後 엔비디아 등 AI 기술株 저가매수 유입으로 {{상승세 지속}}, {{KOSPI}}도 반도체 수출 호조와 외국인 순매수 전환에 {{5거래일째 반등}}; 韓 11월 수출, 반도체(630억달러, YoY +264.9%) 호조로 2배 늘며 사상 최대(1,216억)"
+      },
+      {
+        "category": "외환",
+        "text": "{{원달러}}는 외국인 주식 순매수 전환과 사상 최대 수출에 따른 달러 공급 기대로 {{하락}}, {{엔달러}}는 日銀의 12월 기준금리 인상 시사에도 美 금리 급등에 {{7월來 최고}}"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "[12.2] 미국 11월 ISM 제조업 PMI, 예상치 상회. 트럼프는 젠슨 황 CEO의 복귀 지지 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37762&mn=001002",
+      "date": "2026-12-02"
+    },
+    {
+      "title": "[12.1] 미국 사이버먼데이 매출, 예상치 상회 예상. 고물가·고금리 불구 양호한 소비 시사 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37756&mn=001002",
+      "date": "2026-12-01"
+    },
+    {
+      "title": "코스피 2%대 상승해 5400선 회복…코스닥도 강세",
+      "publisher": "아시아경제",
+      "url": "https://view.asiae.co.kr/article/2026120209353640682",
+      "date": "2026-12-02"
+    },
+    {
+      "title": "S&P 500, Nasdaq climb as AI trade surges to begin December trading",
+      "publisher": "CNBC",
+      "url": "https://www.cnbc.com/2026/11/30/stock-market-today-live-updates.html",
+      "date": "2026-12-01"
+    },
+    {
+      "title": "US Market Wrap: Tech rebound continues as strong US data leads Dollar and yields higher",
+      "publisher": "Newsquawk",
+      "url": "https://www.newsquawk.com/headlines/us-market-wrap-tech-rebound-continues-as-strong-us-data-leads-dollar-and-yields-higher",
+      "date": "2026-12-01"
+    },
+    {
+      "title": "[마감시황] 코스피, 외국인 1조원대 순매수에 1.2% 상승…코스닥은 하락",
+      "publisher": "뉴스핌",
+      "url": "https://www.newspim.com/news/view/20261201000999",
+      "date": "2026-12-01"
+    },
+    {
+      "title": "‘돌아온 외국인’ 9251억 순매수에 코스피 4거래일 상승…5284.58 마감 [마켓시그널]",
+      "publisher": "서울경제",
+      "url": "https://m.sedaily.com/article/20121335",
+      "date": "2026-12-01"
+    },
+    {
+      "title": "증시 상승 속 국고채 금리 일제히 올라…3년물 연 3.693%(종합)",
+      "publisher": "연합뉴스",
+      "url": "https://m.news.nate.com/view/20261201n29901",
+      "date": "2026-12-01"
+    }
+  ],
+  "indicators": [
+    {
+      "id": "sp500",
+      "label": "S&P 500",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 7404.2,
+        "time": "2026-12-01T21:50:35.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 7182.78
+      }
+    },
+    {
+      "id": "ust10",
+      "label": "美 10년물",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 5.072,
+        "time": "2026-12-02T04:14:20.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 4.846
+      }
+    },
+    {
+      "id": "kospi",
+      "label": "KOSPI",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 5354.03,
+        "time": "2026-12-02T04:15:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 4697.51
+      }
+    },
+    {
+      "id": "ktb3",
+      "label": "국고채 3년",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 3.75,
+        "time": "2026-12-02T03:58:36.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 3.583
+      }
+    },
+    {
+      "id": "usdkrw",
+      "label": "원/달러",
+      "unit": "원",
+      "digits": 1,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 1326.6,
+        "time": "2026-12-02T04:16:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 1344.3
+      }
+    },
+    {
+      "id": "wti",
+      "label": "WTI",
+      "unit": "$",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-02",
+        "value": 86.67,
+        "time": "2026-12-02T04:05:53.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-11-25",
+        "value": 83.68
+      }
+    }
+  ]
+}
