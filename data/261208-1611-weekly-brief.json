@@ -1,0 +1,183 @@
+{
+  "weekStart": "2026-12-01",
+  "weekEnd": "2026-12-08",
+  "generatedAt": "2026-12-08T16:11:01+09:00",
+  "model": "claude-code",
+  "issue": {
+    "headline": "엔비디아 분기보고서 제출 지연·오픈AI 매출 목표 미달 관측에 AI 투자성과 우려 재확산, 美 11월 고용(-0.6만명) 예상(+9만명) 밖 감소로 내년 추가 금리인상 최대 3회에서 2회로 축소",
+    "points": [
+      "Semafor의 엔비디아 10-Q 제출 지연 가능성 보도(4일)에 WSJ가 전한 오픈AI 4Q 매출 목표 미달 소식이 겹치고, 밴스 부통령은 젠슨 황 의회 증언(3일) 後 對中 수출통제 강화 필요성 언급",
+      "美 11월 비농업고용은 예상(+9만명)과 달리 6천명 줄고 9~10월분도 7.8만 하향 수정, 9일(美 기준) FOMC의 0.25%p 기준금리 인상 전망은 유지되나 내년 추가 긴축 기대는 후퇴"
+    ]
+  },
+  "outlook": "시장은 FOMC 기준금리 결정·점도표(9일, 美 기준)와 美 11월 CPI(10일)에 주목",
+  "reaction": {
+    "headline": "AI 우려 재확산에 韓美 증시 하락, 美 고용 부진에 韓美 시장금리도 동반 하락",
+    "items": [
+      {
+        "category": "원자재",
+        "text": "{{WTI}}는 호르무즈 유조선 피격에도 공급과잉 전망에 {{하락}}"
+      },
+      {
+        "category": "금리",
+        "text": "{{美}}는 FOMC 경계 속 11월 고용 감소와 AI 우려發 안전자산 선호에 {{하락}}, {{韓}}은 증시 부진과 美 금리 동조로 {{큰 폭 하락}}"
+      },
+      {
+        "category": "주가",
+        "text": "{{S&P500}}은 AI 수익성 우려 재확산과 테슬라·스페이스X 합병 협상 결렬에 {{하락}}, {{KOSPI}}도 5,500선 회복 후 반도체株 중심 외국인 매도로 {{하락 반전}}; KOSPI, 외국인의 4·7일 이틀간 1.6조원 순매도로 7일 5,223.94 마감"
+      },
+      {
+        "category": "외환",
+        "text": "{{원달러}}는 美 고용 부진에 따른 달러약세에도 외국인 주식 순매도에 {{보합}}, {{엔달러}}는 美 FOMC 관망과 日 기준금리 인상 시사 속 {{보합}}"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "[12.5] 미국 11월 비농업 고용 예상 밖 감소(-0.6만명), 실업률 하락(4.1%→4.0%) 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37770&mn=001002",
+      "date": "2026-12-05"
+    },
+    {
+      "title": "[12.7] 12월 FOMC, 금리인상 예상. 시장 관심은 점도표 등 향후 전망에 집중 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37773&mn=001002",
+      "date": "2026-12-07"
+    },
+    {
+      "title": "[12.8] 미국 뉴욕 연은, 1년 기대 인플레이션 둔화. 증시에서는 Nvidia 우려 지속 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37777&mn=001002",
+      "date": "2026-12-08"
+    },
+    {
+      "title": "Wall Street records sharp drop as Nvidia sparks fresh AI worries",
+      "publisher": "The Standard(Reuters)",
+      "url": "https://www.thestandard.com.hk/finance/article/350520/Wall-Street-records-sharp-drop-as-Nvidia-sparks-fresh-AI-worries",
+      "date": "2026-12-05"
+    },
+    {
+      "title": "Stock market today: live updates",
+      "publisher": "CNBC",
+      "url": "https://www.cnbc.com/2026/12/07/stock-market-today-live-updates.html",
+      "date": "2026-12-07"
+    },
+    {
+      "title": "US economy unexpectedly shed 6,000 jobs in November",
+      "publisher": "Fox Business",
+      "url": "https://foxbusiness.com/economy/us-jobs-report-november-2026",
+      "date": "2026-12-04"
+    },
+    {
+      "title": "CRUDE WRAP: WTI (F7) SETTLES USD 1.21 LOWER AT 83.15/BBL; BRENT (G7) SETTLES USD 1.31 LOWER AT 91.63/BBL",
+      "publisher": "Newsquawk",
+      "url": "https://www.newsquawk.com/headlines/crude-wrap-wti-f7-settles-usd-121-lower-at-8315bbl",
+      "date": "2026-12-04"
+    },
+    {
+      "title": "외국인 이틀간 1조6000억 매도 폭탄 … 코스피 5223.94로 마감",
+      "publisher": "뉴데일리",
+      "url": "https://biz.newdaily.co.kr/site/data/html/2026/12/07/2026120750270.html",
+      "date": "2026-12-07"
+    }
+  ],
+  "indicators": [
+    {
+      "id": "sp500",
+      "label": "S&P 500",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 7222.54,
+        "time": "2026-12-07T21:37:39.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 7404.2
+      }
+    },
+    {
+      "id": "ust10",
+      "label": "美 10년물",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 4.981,
+        "time": "2026-12-08T01:15:29.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 5.054
+      }
+    },
+    {
+      "id": "kospi",
+      "label": "KOSPI",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 5197.77,
+        "time": "2026-12-08T01:15:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 5284.58
+      }
+    },
+    {
+      "id": "ktb3",
+      "label": "국고채 3년",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 3.673,
+        "time": "2026-12-08T01:14:53.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 3.693
+      }
+    },
+    {
+      "id": "usdkrw",
+      "label": "원/달러",
+      "unit": "원",
+      "digits": 1,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 1314.3,
+        "time": "2026-12-08T01:16:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 1328.8
+      }
+    },
+    {
+      "id": "wti",
+      "label": "WTI",
+      "unit": "$",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-08",
+        "value": 80.89,
+        "time": "2026-12-08T01:06:02.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-01",
+        "value": 86.41
+      }
+    }
+  ]
+}

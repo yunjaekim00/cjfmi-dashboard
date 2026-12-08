@@ -644,7 +644,7 @@ function reportSheetXml(market: WeeklyMarket, placed: Placed[]): string {
     "1년 이력: FRED(S&P500), CNBC 일별 종가(美 10년물), 한국은행 ECOS(KOSPI · 국고채 10년 · 원달러 종가), WTI 는 선물 활성 계약(Yahoo).",
     `환율표의 달러인덱스·유로·엔은 CNBC 일별 종가(뉴욕 마감), 위안은 중국 인민은행 고시환율, 동은 한국은행 고시(전 영업일 기준). 전주比와 환율표 직전보고일比는 ${
       market.compareBase ? `${market.compareBase.label} 대비` : "각각 지난주 같은 요일 대비 · 기준 없음"
-    }(금리는 %p).`,
+    }(금리는 %p, 원달러 환율은 원화 절상(+)·절하(−) 율).`,
     ...(overridden.length ? [`출처 집계 전 종가(CNBC 마감 시세·기사): ${overridden.join(", ")}`] : []),
     `세로 연파랑 띠: ${market.event.label} ${market.event.note}. 1년치 원자료는 "${DATA_SHEET}" 시트.`,
   ];

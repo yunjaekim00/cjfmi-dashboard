@@ -562,6 +562,7 @@ async function main() {
     );
   }
   console.error(chartRows.join("\n"));
+  console.error("※ 원달러 환율의 전주비·지난 보고比는 원화 절상(+)·절하(−) 율 — 부호가 환율 방향과 반대다(+ 면 환율 하락, − 면 환율 상승).");
   console.error(`\n환율표 — ${FX_BASELINE.label}(${fmtDate(baseline)})比`);
   console.error(fxRows.join("\n"));
   if (warnings.length) console.error(`\n${warnings.map((w) => `⚠ ${w}`).join("\n")}`);

@@ -30,6 +30,9 @@ export async function fetchBisPolicyRate(area: string, start: string): Promise<P
     signal: AbortSignal.timeout(TIMEOUT_MS),
     next: { revalidate: REVALIDATE_SECONDS },
   });
+  // 그 기간에 관측치가 하나도 없으면 BIS 는 빈 표가 아니라 404 를 준다 (2026-12-08 확인: 인도 · 튀르키예를 startPeriod=2026-11-28 로
+  // 조회하면 404, 2025-01-01 로 조회하면 200). 최근분만 다시 받을 때(증분) 새 값이 없는 것이므로 오류가 아니다.
+  if (res.status === 404) return [];
   if (!res.ok) throw new BisError(`BIS 응답 오류 (HTTP ${res.status})`);
 
   const lines = (await res.text()).trim().split(/\r?\n/);

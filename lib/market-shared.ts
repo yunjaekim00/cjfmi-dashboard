@@ -105,15 +105,19 @@ export type ChartSpec = {
   digits: number;
   prefix: string;
   suffix: string;
-  /** 전주비 — 가격·지수는 %, 금리는 %p */
-  changeStyle: "pct" | "pp";
+  /**
+   * 전주비 — 가격·지수는 %, 금리는 %p.
+   * appreciation(원달러)은 다른 차트와 달리 환율 변동이 아니라 원화의 절상(+)·절하(−) 율이다 —
+   * 환율이 오르면(원화 절하) −, 내리면(절상) +. 환율표의 원화 칸과 같은 계산 (사용자 지시, 2026-12-07)
+   */
+  changeStyle: "pct" | "pp" | "appreciation";
   source: string;
 };
 
 export const CHART_SPECS: ChartSpec[] = [
   { id: "sp500", title: "S&P500", unitLabel: "(41~43년 평균=10)", digits: 0, prefix: "", suffix: "", changeStyle: "pct", source: "FRED SP500" },
   { id: "kospi", title: "KOSPI", unitLabel: "(80.1.4일=100)", digits: 0, prefix: "", suffix: "", changeStyle: "pct", source: "한국은행 ECOS 802Y001" },
-  { id: "usdkrw", title: "원달러 환율", unitLabel: "(원/달러)", digits: 0, prefix: "", suffix: "원", changeStyle: "pct", source: "한국은행 ECOS 731Y003 종가(02:00 마감) · 최근치 CNBC KRW= 현물" },
+  { id: "usdkrw", title: "원달러 환율", unitLabel: "(원/달러)", digits: 0, prefix: "", suffix: "원", changeStyle: "appreciation", source: "한국은행 ECOS 731Y003 종가(02:00 마감) · 최근치 CNBC KRW= 현물" },
   { id: "ust10", title: "美 국채 10년물 금리", unitLabel: "(%)", digits: 2, prefix: "", suffix: "%", changeStyle: "pp", source: "CNBC US10Y 일별 종가 (블룸버그 USGG10YR 에 가장 가까운 공개 출처)" },
   { id: "ktb10", title: "韓 국채 10년물 금리", unitLabel: "(%)", digits: 2, prefix: "", suffix: "%", changeStyle: "pp", source: "한국은행 ECOS 817Y002" },
   { id: "wti", title: "WTI", unitLabel: "($/BBL)", digits: 1, prefix: "$", suffix: "", changeStyle: "pct", source: "Yahoo WTI 선물 활성 계약 한 개의 이력(블룸버그 CLA 와 같은 방식) · 최근치 CNBC @CL.1 선물 근월물" },
@@ -436,8 +440,12 @@ export function formatSignedPct(value: number, digits: number, unit: string): st
   return `${sign}${fixed(Math.abs(value), digits)}${unit}`;
 }
 
-/** 전주비: 가격·지수 "−1.5%", 금리 "−0.07%p" */
+/** 전주비: 가격·지수 "−1.5%", 금리 "−0.07%p", 원달러는 원화 절상(+)·절하(−) 율 (환율이 오르면 "−") */
 export function formatWeekChange(spec: ChartSpec, latest: MarketPoint, weekAgo: MarketPoint): string {
   if (spec.changeStyle === "pp") return formatSignedPct(latest.value - weekAgo.value, 2, "%p");
+  if (spec.changeStyle === "appreciation") {
+    // 환율표 원화 칸(appreciationPct 의 perUsd)과 같은 식 — 기준 ÷ 최근 − 1
+    return formatSignedPct(latest.value && weekAgo.value ? (weekAgo.value / latest.value - 1) * 100 : 0, 1, "%");
+  }
   return formatSignedPct(weekAgo.value === 0 ? 0 : ((latest.value - weekAgo.value) / weekAgo.value) * 100, 1, "%");
 }

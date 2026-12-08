@@ -346,6 +346,7 @@ function Notes({ market, baseline }: { market: WeeklyMarket; baseline: MarketSna
         1년 이력: FRED(S&P500), CNBC 일별 종가(美 10년물), 한국은행 ECOS(KOSPI · 국고채 10년 · 원달러 종가), WTI 는 선물 활성 계약(Yahoo). 환율표의 달러인덱스·유로·엔은 CNBC 일별 종가(뉴욕 마감), 위안은 중국
         인민은행 고시환율, 동은 한국은행 고시(전 영업일 기준) — 모두 블룸버그 값에 맞춘 출처다.
         {baseline ? ` 전주比와 환율표 직전보고일比는 ${snapshotLabel(baseline)} 대비.` : " 전주比는 지난주 같은 요일 대비."}
+        {" 원달러 환율 차트의 전주比는 원화 절상(+)·절하(−) 율."}
         {notLive.length ? ` ※ 실시간 시세를 못 받아 집계치 사용: ${notLive.join(", ")}.` : ""}
         {overridden.length ? ` ※ 출처 집계 전 종가(CNBC 마감 시세·기사): ${overridden.join(", ")}.` : ""}
         {market.file ? ` · data/${market.file}` : ""}

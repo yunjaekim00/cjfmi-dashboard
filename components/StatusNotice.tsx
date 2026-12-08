@@ -31,13 +31,14 @@ export function StatusNotice({ status }: { status: SourceStatus[] }) {
         <p className="mt-2 text-[#8b6a1e]">
           잠시 뒤 자동으로 복구됩니다. 화면은 5분마다 다시 확인합니다.
         </p>
-      ) : (
+      ) : failed.some((s) => s.message?.includes("ECOS_API_KEY")) ? (
+        // 키 안내는 실제로 키가 없어서 실패했을 때만 — 다른 출처(BIS 등)의 실패에도 뜨면 키 문제로 오해한다
         <p className="mt-2 text-[#8b6a1e]">
           한국은행 데이터에는 <code className="rounded bg-[#f5ebd4] px-1">ECOS_API_KEY</code> 가
           필요합니다. 로컬은 <code className="rounded bg-[#f5ebd4] px-1">.env.local</code>, 배포는
           Vercel 의 Environment Variables 를 확인하세요.
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
