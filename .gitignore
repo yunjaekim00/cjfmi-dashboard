@@ -57,3 +57,9 @@ fonts/CJ_ONLYONE_FONT/*
 
 # Claude Code 개인 설정 (프로젝트 스킬 .claude/skills/ 는 올린다)
 .claude/settings.local.json
+
+# 美 가계지출조사 마이크로데이터(PUMD) 원본 — 수 GB 라 저장소에 올리지 않는다
+/us_consumption/pumd/
+# 마이크로데이터 집계 중간 파일(42MB) — python scripts/us-ce-pumd.py 로 다시 만든다
+/us_consumption/ce_pumd_tables.json
+__pycache__/
