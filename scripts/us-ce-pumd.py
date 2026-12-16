@@ -117,7 +117,10 @@ def groups_of(row, survey, year):
         out["generation"] = (
             "Born 1945 or earlier" if born <= 1945 else "Born 1946-1964" if born <= 1964 else "Born 1965-1980" if born <= 1980 else "Born 1981-1996" if born <= 1996 else "Born 1997 or later"
         )
-    rank = to_float(row.get("INC_RANK"))
+    # INC_RANK 는 보정 전 소득(FINCBTAX)의 순위라 소득을 답하지 않은 가구가 맨 아래로 몰린다 — 보정 소득의 순위(INC_RNKM)를 쓴다 (2023년 2분기 파일로 확인: 1분위 평균 소득 46,913 → 15,284)
+    rank = to_float(row.get("INC_RNKM"))
+    if rank is None:
+        rank = to_float(row.get("INC_RANK"))
     if rank is not None:
         out["income5"] = ["Lowest 20 percent", "Second 20 percent", "Third 20 percent", "Fourth 20 percent", "Highest 20 percent"][min(4, int(rank * 5))]
     size = to_float(row.get("FAM_SIZE"))
@@ -156,7 +159,56 @@ def groups_of(row, survey, year):
     region = (row.get("REGION") or "").strip()
     if region in ("1", "2", "3", "4"):
         out["region"] = {"1": "Northeast", "2": "Midwest", "3": "South", "4": "West"}[region]
+
+    # 인종 · 히스패닉 — HISP_REF 1 = 히스패닉, REF_RACE 1 백인 · 2 흑인 · 4 아시아계 (히스패닉을 먼저 떼어 서로 겹치지 않게)
+    race, hisp = (row.get("REF_RACE") or "").strip(), (row.get("HISP_REF") or "").strip()
+    if race and hisp:
+        out["race"] = "Hispanic or Latino" if hisp == "1" else {"1": "White, not Hispanic", "2": "Black, not Hispanic", "4": "Asian, not Hispanic"}.get(race, "Other races, not Hispanic")
+
+    # ── 인구 · 가구 구조 분석용 (서로 겹치지 않는 묶음) ──
+    # 가구 유형 — FAM_TYPE: 1 부부만 · 2~3 부부+미성년 자녀 · 4 부부+성인 자녀만 · 5 그 밖의 부부 가구 · 6~7 한부모+미성년 자녀 · 8 1인 · 9 그 밖
+    fam = (row.get("FAM_TYPE") or "").strip()
+    if fam and age is not None:
+        old = age >= 65
+        out["lifestage"] = (
+            ("Single person, 65 and older" if old else "Single person, under 65") if fam == "8"
+            else ("Married couple only, 65 and older" if old else "Married couple only, under 65") if fam == "1"
+            else "Married couple with children under 18" if fam in ("2", "3")
+            else "Married couple with adult children only" if fam == "4"
+            else "Single parent with children under 18" if fam in ("6", "7")
+            else "Other households"
+        )
+    # 은퇴 — 가구주가 일하지 않는 이유가 은퇴(1)
+    if age is not None:
+        out["retire"] = "Retired reference person" if why == "1" else "Not retired, 65 and older" if age >= 65 else "Not retired, under 65"
+    # 결혼 · 출산 — 가구주 25~44세만: 혼인(MARITAL1 = 1) × 18세 미만 가구원
+    marital, kids = (row.get("MARITAL1") or "").strip(), to_float(row.get("PERSLT18"))
+    if age is not None and 25 <= age < 45 and marital and kids is not None:
+        out["family2544"] = ("25-44: Married" if marital == "1" else "25-44: Not married") + (", with children under 18" if kids > 0 else ", no children under 18")
+    # 성인 자녀 동거 — 가구원 파일에서 센 가구주의 자녀(18~24세 · 25~34세) 수
+    if row.get("_C1824") is not None:
+        out["adultchild"] = "With child aged 25-34 at home" if row["_C2534"] else "With child aged 18-24 at home" if row["_C1824"] else "No child aged 18-34 at home"
+    # 연령 × 가구원수 × 점유형태 — 겹치는 효과를 한꺼번에 보려고 묶은 12칸
+    if age is not None and size is not None and tenure:
+        out["cross"] = " · ".join(("Under 35" if age < 35 else "35-64" if age < 65 else "65 and older", "One person" if size == 1 else "Two or more", "Owner" if tenure in ("1", "2", "3") else "Renter"))
     return {k: v for k, v in out.items() if v}
+
+
+def member_counts(rows, code_name):
+    """가구원 파일 → NEWID → [18~24세 가구원, 그중 가구주의 자녀, 25~34세 가구원, 그중 가구주의 자녀] (CU_CODE 3 = 가구주의 자녀)"""
+    header = next(rows)
+    i_id, i_code, i_age = header.index("NEWID"), header.index(code_name), header.index("AGE")
+    out = {}
+    for cells in rows:
+        age = to_float(cells[i_age])
+        slot = out.setdefault(cells[i_id], [0, 0, 0, 0])
+        if age is None or not 18 <= age < 35:
+            continue
+        at = 0 if age < 25 else 2
+        slot[at] += 1
+        if cells[i_code].strip() == "3":
+            slot[at + 1] += 1
+    return out
 
 
 CHAR_ORDER = {
@@ -171,10 +223,20 @@ CHAR_ORDER = {
     "tenure": ["Homeowner with mortgage", "Homeowner without mortgage", "Homeowner, mortgage not reported", "Renter", "Other (no cash rent, student housing)"],
     "region": ["Northeast", "Midwest", "South", "West"],
     "generation": ["Born 1945 or earlier", "Born 1946-1964", "Born 1965-1980", "Born 1981-1996", "Born 1997 or later"],
+    "race": ["White, not Hispanic", "Black, not Hispanic", "Asian, not Hispanic", "Hispanic or Latino", "Other races, not Hispanic"],
+    "lifestage": ["Single person, under 65", "Single person, 65 and older", "Married couple only, under 65", "Married couple only, 65 and older", "Married couple with children under 18",
+                  "Married couple with adult children only", "Single parent with children under 18", "Other households"],
+    "retire": ["Retired reference person", "Not retired, 65 and older", "Not retired, under 65"],
+    "family2544": ["25-44: Married, with children under 18", "25-44: Married, no children under 18", "25-44: Not married, with children under 18", "25-44: Not married, no children under 18"],
+    "adultchild": ["With child aged 25-34 at home", "With child aged 18-24 at home", "No child aged 18-34 at home"],
+    "cross": [" · ".join((a, s, t)) for a in ("Under 35", "35-64", "65 and older") for s in ("One person", "Two or more") for t in ("Owner", "Renter")],
 }
 # 가구 특성 평균(면접조사 가구 파일) — [이름, 변수]
 CU_STATS = [("Income before taxes", "FINCBTXM"), ("Income after taxes", "FINATXEM"), ("Age of reference person", "AGE_REF"), ("People in consumer unit", "FAM_SIZE"),
-            ("Children under 18", "PERSLT18"), ("Adults 65 and older", "PERSOT64"), ("Earners", "NO_EARNR"), ("Vehicles", "VEHQ")]
+            ("Children under 18", "PERSLT18"), ("Adults 65 and older", "PERSOT64"), ("Earners", "NO_EARNR"), ("Vehicles", "VEHQ"),
+            # 가구원 파일에서 센 값(member_counts) — 둘을 나누면 그 나이대 가운데 부모(가구주) 집에 사는 사람의 비율
+            ("People aged 18-24", "_P1824"), ("People aged 18-24 who are a child of the reference person", "_C1824"),
+            ("People aged 25-34", "_P2534"), ("People aged 25-34 who are a child of the reference person", "_C2534")]
 
 
 def open_csv(z, name):
@@ -223,13 +285,21 @@ def process_year(year, stub):
 
     if True:
         cu = {}  # NEWID → (가중치, 집단들)
+        members = {}
+        for quarter, z, name in interview_files("memi"):
+            members.update(member_counts(open_csv(z, name), "CU_CODE"))
+        unmatched = 0
         for quarter, z, name in interview_files("fmli"):
             rows = open_csv(z, name)
             header = next(rows)
             col = {h: i for i, h in enumerate(header)}
             for cells in rows:
-                row = {k: cells[col[k]] for k in ("NEWID", "FINLWT21", "QINTRVMO", "QINTRVYR", "AGE_REF", "INC_RANK", "FAM_SIZE", "EDUC_REF", "OCCUCOD1", "INCOMEY1", "INCNONW1",
-                                                   "NO_EARNR", "CUTENURE", "REGION", "FINCBTXM", "FINATXEM", "PERSLT18", "PERSOT64", "VEHQ") if k in col}
+                row = {k: cells[col[k]] for k in ("NEWID", "FINLWT21", "QINTRVMO", "QINTRVYR", "AGE_REF", "INC_RANK", "INC_RNKM", "FAM_SIZE", "EDUC_REF", "OCCUCOD1", "INCOMEY1", "INCNONW1",
+                                                   "NO_EARNR", "CUTENURE", "REGION", "FINCBTXM", "FINATXEM", "PERSLT18", "PERSOT64", "VEHQ", "FAM_TYPE", "MARITAL1", "REF_RACE", "HISP_REF") if k in col}
+                if row["NEWID"] in members:
+                    row["_P1824"], row["_C1824"], row["_P2534"], row["_C2534"] = members[row["NEWID"]]
+                else:
+                    unmatched += 1
                 w = to_float(row["FINLWT21"])
                 month, iyear = int(row["QINTRVMO"]), int(row["QINTRVYR"])
                 if not w:
@@ -273,7 +343,7 @@ def process_year(year, stub):
                         agg["I"][key][ucc] += amount
                         if key[0] in MONTHLY_CHARS:
                             m_agg["I"][(key[0], key[1], month)][ucc] += amount
-        log(f"  {year} 면접: 가구·분기 {len(cu):,}")
+        log(f"  {year} 면접: 가구·분기 {len(cu):,}" + (f" (가구원 파일에 없는 가구 {unmatched:,})" if unmatched else ""))
     for z in zips.values():
         z.close()
 
@@ -288,13 +358,18 @@ def process_year(year, stub):
         have_diary = True
         with zipfile.ZipFile(path) as z:
             cu = {}
+            members = {}
+            for quarter, name in survey_files(z, "memd"):
+                members.update(member_counts(open_csv(z, name), "CU_CODE1"))
             for quarter, name in survey_files(z, "fmld"):
                 rows = open_csv(z, name)
                 header = next(rows)
                 col = {h: i for i, h in enumerate(header)}
                 for cells in rows:
-                    row = {k: cells[col[k]] for k in ("NEWID", "FINLWT21", "AGE_REF", "INC_RANK", "FAM_SIZE", "EDUC_REF", "OCCULIS1", "EMPLTYP1", "WHYNWRK1", "NO_EARNR", "CUTENURE", "REGION",
-                                                       "STRTMNTH", "STRTYEAR") if k in col}
+                    row = {k: cells[col[k]] for k in ("NEWID", "FINLWT21", "AGE_REF", "INC_RANK", "INC_RNKM", "FAM_SIZE", "EDUC_REF", "OCCULIS1", "EMPLTYP1", "WHYNWRK1", "NO_EARNR", "CUTENURE", "REGION",
+                                                       "STRTMNTH", "STRTYEAR", "FAM_TYPE", "MARITAL1", "PERSLT18", "REF_RACE", "HISP_REF") if k in col}
+                    if row["NEWID"] in members:
+                        row["_P1824"], row["_C1824"], row["_P2534"], row["_C2534"] = members[row["NEWID"]]
                     w = to_float(row["FINLWT21"])
                     if not w:
                         continue
@@ -365,7 +440,7 @@ def process_year(year, stub):
             info = {"Consumer units (thousands)": round(pop["I"][key] / 1000, 1), "Sample: interviews (CU-quarters)": count["I"][key], "Sample: diaries (CU-weeks)": count["D"].get(key, 0)}
             for label, _ in CU_STATS:
                 if stats[key].get(label + "#w"):
-                    info[label] = round(stats[key][label] / stats[key][label + "#w"], 2)
+                    info[label] = round(stats[key][label] / stats[key][label + "#w"], 4 if label.startswith("People aged") else 2)  # 가구원 파일에서 센 값은 작아서(가구당 0.2명 안팎) 자릿수를 더 둔다
             cu_rows[f"{char}|{group}"] = info
             if char in MONTHLY_CHARS:
                 for month in range(1, 13):

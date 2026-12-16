@@ -14,17 +14,26 @@
 //   - 월간 PCE 는 BEA 가 계절조정 연율(SAAR)로만 낸다 — 계절조정 안 한 월간 PCE 는 발표되지 않는다.
 //   - 계절조정 안 한 값은 분기로만 있다(표 8.1.5 · 8.1.6) — 전체 · 재화(내구재 · 비내구재) · 서비스 다섯 줄뿐이다.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { buildAnalysis } from "./lib/us-analysis.mjs";
+import { deflatePumd } from "./lib/us-ce-real.mjs";
+import { buildAnalysisRecent } from "./lib/us-analysis-recent.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(ROOT, "us_consumption", "US_consumption_raw.xlsx");
+const argOf = (flag) => (process.argv.indexOf(flag) > 0 ? process.argv[process.argv.indexOf(flag) + 1] : undefined);
+const OUT = argOf("--out") ?? path.join(ROOT, "us_consumption", "US_consumption_raw.xlsx");
+/** --analysis-only: 분석 시트만 담은 파일(모양 확인용) · --bea-cache 폴더: 받아 둔 BEA 파일이 있으면 그것을 읽는다 */
+const ANALYSIS_ONLY = process.argv.includes("--analysis-only");
+const BEA_CACHE = argOf("--bea-cache");
 const BASE = "https://apps.bea.gov/national/Release/TXT";
 
 const fromArg = process.argv.indexOf("--from");
 const FROM_YEAR = fromArg > 0 ? Number(process.argv[fromArg + 1]) : 2017;
+/** --real: 분석 시트를 실질 기준으로 (--from 과 함께 — CE 는 품목별 CPI 로 나누고 PCE 는 실질 표를 쓴다. raw 시트는 그대로) */
+const REAL_MODE = process.argv.includes("--real");
 
 /** 시트 정의 — table: BEA 표 번호, freq: A 연간 · Q 분기 · M 월간, depthFrom: 들여쓰기 단계를 빌려 올 명목 표(실질·지수 표에는 상하 관계가 없다) */
 const NOMINAL = { kind: "명목(경상가격)", base: "해당 없음(명목)" };
@@ -64,6 +73,7 @@ function splitCsv(line) {
 }
 
 async function download(name) {
+  if (BEA_CACHE && existsSync(path.join(BEA_CACHE, name))) return readFileSync(path.join(BEA_CACHE, name), "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
   const res = await fetch(`${BASE}/${name}`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(180_000) });
   if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
   const text = await res.text();
@@ -187,7 +197,7 @@ if (ce) {
       for (const section of group.sections)
         for (const row of section.rows) rows.push({ group: group.name, section: section.name, ...row, series: row.sid ? ce.values[row.sid] : undefined });
     // FRED 가 시작일 지정을 무시하고 1984년부터 주는 묶음이 있다 — 여기서 기간을 맞춘다
-    const years = [...new Set(rows.flatMap((r) => Object.keys(r.series ?? {})))].filter((y) => Number(y) >= (ce.fromYear ?? 0)).sort();
+    const years = [...new Set(rows.flatMap((r) => Object.keys(r.series ?? {})))].filter((y) => Number(y) >= Math.max(ce.fromYear ?? 0, FROM_YEAR)).sort();
     if (!years.length) continue; // 그 기간에 발표가 없는 표(가구주 학력 표는 2012년까지 — 그 뒤는 "가구원 최고 학력" 표)
     ceBuilt.push({ name: CE_SHEETS[ch.name] ?? `발표표_${ch.name}`.slice(0, 31), title: ch.name, groups: ch.groups.length, rows, years });
   }
@@ -195,6 +205,8 @@ if (ce) {
 
 // ── 가계지출조사 마이크로데이터(PUMD) 집계 — scripts/us-ce-pumd.py 가 만든 us_consumption/ce_pumd_tables.json ──
 const pumd = readJson(path.join(ROOT, "us_consumption", "ce_pumd_tables.json"));
+// --from 으로 시작 연도를 늦추면 가계지출조사도 그 해부터만 싣는다 (최근 5년판: --from 2021)
+if (pumd && FROM_YEAR > pumd.years[0]) pumd.years = pumd.years.filter((y) => y >= FROM_YEAR);
 const PUMD_CHARS = {
   all: "전체",
   age: "가구주연령",
@@ -206,6 +218,13 @@ const PUMD_CHARS = {
   tenure: "주거점유형태",
   region: "거주지역",
   generation: "가구주세대",
+  race: "인종히스패닉",
+  // 인구 · 가구 구조 분석용 묶음 (분석_CE_인구구조 시트의 바탕)
+  lifestage: "가구유형",
+  retire: "가구주은퇴",
+  family2544: "결혼출산_25_44세",
+  adultchild: "성인자녀동거",
+  cross: "연령x가구원x점유",
 };
 const pumdBuilt = [];
 if (pumd) {
@@ -248,6 +267,141 @@ if (pumd) {
   }
 }
 
+// ── 소비자물가지수(CPI-U) — 사용자가 https://download.bls.gov/pub/time.series/cu/ 에서 직접 받아 us_consumption/cpi/ 에 둔 파일 ──
+//   cu.item(품목 코드 · 이름 · 단계) · cu.series(계열 목록) · cu.data.0.Current(현재 발표 중인 전 계열 값). 브라우저가 .txt 를 붙여도 읽는다.
+const CPI_DIR = path.join(ROOT, "us_consumption", "cpi");
+const CPI_KO = readJson(path.join(ROOT, "scripts", "lib", "us-cpi-ko.json")) ?? {};
+const cpiFile = (name) => [name, `${name}.txt`].map((n) => path.join(CPI_DIR, n)).find((f) => existsSync(f));
+const cpiBuilt = [];
+let cpiAnnual = null; // (품목코드, 해) → 미국 도시 평균 · 비계절조정 연평균 지수
+let cpiNameOf = (item) => item;
+if (cpiFile("cu.item") && cpiFile("cu.series") && cpiFile("cu.data.0.Current")) {
+  const table = (name) =>
+    readFileSync(cpiFile(name), "utf8")
+      .split(/\r?\n/)
+      .slice(1)
+      .filter(Boolean)
+      .map((line) => line.split("\t").map((c) => c.trim()));
+  const items = new Map(table("cu.item").map(([code, name, level, , sort]) => [code, { code, name, level: Number(level), sort: Number(sort) }]));
+  const data = new Map(); // 계열 → 기간("2017M01" · "2017M13" · "2017S03") → 값
+  for (const [id, year, period, value] of table("cu.data.0.Current")) {
+    if (Number(year) < FROM_YEAR || value === "" || value === "-") continue;
+    if (!data.has(id)) data.set(id, new Map());
+    data.get(id).set(`${year}${period}`, Number(value));
+  }
+  const series = table("cu.series")
+    .map(([id, area, item, seasonal, periodicity, , base, title]) => ({
+      id, area, item: items.get(item), seasonal, periodicity, base,
+      areaName: title.match(/ in (.+?), all urban consumers/)?.[1] ?? area,
+      values: data.get(id),
+    }))
+    .filter((r) => r.item && r.values?.size);
+  const bySort = (a, b) => a.area.localeCompare(b.area) || a.item.sort - b.item.sort;
+  const monthsOf = (rows) => [...new Set(rows.flatMap((r) => [...r.values.keys()]))].filter((p) => /M(0\d|1[0-2])$/.test(p)).sort();
+  const yearsOf = (rows, mark) => [...new Set(rows.flatMap((r) => [...r.values.keys()]))].filter((p) => p.endsWith(mark)).map((p) => p.slice(0, 4)).sort();
+
+  const us = series.filter((r) => r.area === "0000" && r.periodicity === "R").sort(bySort);
+  const usNsa = us.filter((r) => r.seasonal === "U");
+  const usSa = us.filter((r) => r.seasonal === "S");
+  const usByItem = new Map(usNsa.map((r) => [r.item.code, r]));
+  cpiAnnual = (item, y) => usByItem.get(item)?.values.get(`${y}M13`);
+  cpiNameOf = (item) => CPI_KO[usByItem.get(item)?.item.name] || usByItem.get(item)?.item.name || item;
+  const regional = series.filter((r) => r.area !== "0000" && r.seasonal === "U").sort(bySort);
+  const regionalMonthly = regional.filter((r) => r.periodicity === "R");
+  const month = (r, p) => r.values.get(p);
+  const usHead = ["순서", "단계", "항목(영문)", "항목(국문)", "품목코드", "계열코드", "기준시점"];
+  const usCells = (r) => [r.item.sort, r.item.level, r.item.name, ko(CPI_KO, r.item.name), r.item.code, r.id, r.base];
+  const areaHead = ["지역코드", "지역(영문)", "지역(국문)", "단계", "항목(영문)", "항목(국문)", "품목코드", "계열코드", "기준시점"];
+  const areaCells = (r) => [r.area, r.areaName, ko(CPI_KO, r.areaName), r.item.level, r.item.name, ko(CPI_KO, r.item.name), r.item.code, r.id, r.base];
+
+  const usMonths = monthsOf(usNsa);
+  cpiBuilt.push({ name: "CPI_월간_비계절조정", note: "소비자물가지수(CPI-U) · 미국 도시 평균 · 비계절조정 · 월간", freq: "월간", sa: "계절조정 안 함", area: "미국 도시 평균", head: usHead, indent: [2, 3], periods: usMonths, rows: usNsa.map((r) => ({ cells: usCells(r), depth: r.item.level, get: (p) => month(r, p) })) });
+  cpiBuilt.push({ name: "CPI_월간_계절조정", note: "소비자물가지수(CPI-U) · 미국 도시 평균 · 계절조정 · 월간", freq: "월간", sa: "계절조정", area: "미국 도시 평균", head: usHead, indent: [2, 3], periods: monthsOf(usSa), rows: usSa.map((r) => ({ cells: usCells(r), depth: r.item.level, get: (p) => month(r, p) })) });
+  const usYears = yearsOf(usNsa, "M13");
+  cpiBuilt.push({ name: "CPI_연평균", note: "소비자물가지수(CPI-U) · 미국 도시 평균 · 연평균(BLS 발표 연평균)", freq: "연간", sa: "해당 없음(연평균)", area: "미국 도시 평균", head: usHead, indent: [2, 3], periods: usYears, rows: usNsa.filter((r) => usYears.some((y) => r.values.has(`${y}M13`))).map((r) => ({ cells: usCells(r), depth: r.item.level, get: (y) => r.values.get(`${y}M13`) })) });
+  cpiBuilt.push({ name: "CPI_지역_월간", note: "소비자물가지수(CPI-U) · 지역 · 대도시권 · 비계절조정 · 월간(격월 발표 지역은 한 달 걸러 빈칸)", freq: "월간(지역에 따라 격월)", sa: "계절조정 안 함", area: "권역 · 인구 규모 · 대도시권", head: areaHead, indent: [4, 5], filter: true, periods: monthsOf(regionalMonthly), rows: regionalMonthly.map((r) => ({ cells: areaCells(r), depth: r.item.level, get: (p) => month(r, p) })) });
+  // ── 품목별 가중치(Relative importance, 12월 기준) — BLS 가중치 표 1(미국 도시 평균). 사용자가 받아 둔 두 가지 꼴을 읽는다:
+  //   ri-archive-….zip 안의 "YYYY.txt"(2019년까지 — 글자 표)  /  브라우저로 저장한 웹 문서 *.html(2020년부터 — <table>)
+  //   "old weights" 표(같은 12월을 앞 해 가중치로 계산한 것)는 쓰지 않는다
+  const weightTables = new Map(); // 연도 → [{ label, level, value }]
+  const unescapeHtml = (t) => t.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#0?39;|&rsquo;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  for (const file of readdirSync(CPI_DIR).sort()) {
+    if (/^ri-archive.*\.zip$/i.test(file)) {
+      const entries = unzipSync(readFileSync(path.join(CPI_DIR, file)), { filter: (f) => /(^|\/)\d{4}\.txt$/.test(f.name) });
+      for (const [name, bytes] of Object.entries(entries)) {
+        const year = name.match(/(\d{4})\.txt$/)[1];
+        const lines = strFromU8(bytes, true).split(/\r?\n/);
+        const rows = [];
+        let pending = null; // 이름이 길어 두 줄로 나뉜 항목의 앞줄
+        for (const line of lines.slice(lines.findIndex((l) => /Expenditure category/.test(l)) + 1)) {
+          if (!line.trim() || /Special aggregate indexes/.test(line)) continue;
+          const m = line.match(/^(\s*)(\S.*?)\.*\s{2,}(\d*\.\d+)\s+(\d*\.\d+)\s*$/);
+          if (!m) {
+            const text = line.trim();
+            pending = pending ? { ...pending, text: `${pending.text} ${text}` } : { indent: line.match(/^\s*/)[0].length, text };
+            continue;
+          }
+          rows.push({ label: (pending ? `${pending.text} ${m[2]}` : m[2]).replace(/\.+$/, "").trim(), level: (pending ? pending.indent : m[1].length) - 1, value: Number(m[3]) });
+          pending = null;
+        }
+        weightTables.set(year, rows);
+      }
+    } else if (/\.html?$/i.test(file) && !/old.weights/i.test(file)) {
+      const page = readFileSync(path.join(CPI_DIR, file), "utf8");
+      const caption = unescapeHtml(page.match(/<caption[\s\S]*?<\/caption>/)?.[0] ?? "");
+      const year = caption.match(/U\.S\. city average, December (\d{4})/)?.[1];
+      if (!year || !/Relative importance/i.test(caption)) continue;
+      const rows = [];
+      // 줄 하나씩 — 머리글 줄(칸이 th 뿐)이 다음 줄의 값과 이어 붙지 않게 <tr 로 먼저 나눈다
+      for (const chunk of page.split(/<tr(?=[\s>])/).slice(1)) {
+        const m = chunk.match(/^[^>]*>\s*<th[^>]*>([\s\S]*?)<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/);
+        if (!m) continue;
+        const value = Number(unescapeHtml(m[2]));
+        const label = unescapeHtml(m[1]);
+        if (label && Number.isFinite(value) && unescapeHtml(m[2]) !== "") rows.push({ label, level: Number(m[1].match(/class="sub(\d+)"/)?.[1] ?? 0), value });
+      }
+      if (rows.length) weightTables.set(year, rows);
+    }
+  }
+  const weights = new Map(); // 이름(소문자) → { name, level, order, values: { 연도: CPI-U 비중 } }
+  const weightYears = [...weightTables.keys()].filter((y) => Number(y) >= FROM_YEAR).sort();
+  for (const year of weightYears) {
+    const seenInTable = new Set(); // 표 끝의 특수 분류에 "All items" 가 한 번 더 나온다 — 먼저 나온 줄의 자리 · 단계를 지킨다
+    weightTables.get(year).forEach(({ label, level, value }, order) => {
+      const key = label.toLowerCase();
+      if (seenInTable.has(key)) return;
+      seenInTable.add(key);
+      const row = weights.get(key) ?? { values: {} };
+      Object.assign(row, { name: label, level, order }); // 순서 · 단계는 가장 늦은 해의 표를 따른다
+      row.values[year] = value;
+      weights.set(key, row);
+    });
+  }
+  if (weights.size) {
+    const codeOf = new Map([...items.values()].map((i) => [i.name.toLowerCase(), i.code]));
+    const latest = weightYears.sort().at(-1);
+    const rows = [...weights.values()].sort((a, b) => (a.values[latest] === undefined) - (b.values[latest] === undefined) || a.order - b.order);
+    cpiBuilt.push({
+      name: "CPI_가중치", note: "소비자물가지수(CPI-U) 품목별 가중치(Relative importance) · 미국 도시 평균 · 각 해 12월 기준 · 전 품목 = 100", freq: "연간(12월)", sa: "해당 없음", area: "미국 도시 평균", unit: "% (전 품목 = 100)", base: "해당 없음(비중)",
+      head: ["순서", "단계", "항목(영문)", "항목(국문)", "품목코드"], indent: [2, 3], periods: weightYears.map((y) => `${y}-12`),
+      rows: rows.map((r, i) => ({ cells: [i + 1, r.level, r.name, ko(CPI_KO, r.name), codeOf.get(r.name.toLowerCase()) ?? ""], depth: Math.max(0, r.level), get: (p) => r.values[p.slice(0, 4)] })),
+    });
+  }
+  // 지역 연평균 — 월간(격월) 계열의 연평균(M13), 반기 계열만 있는 품목은 그 계열의 연평균(S03)
+  const seen = new Set();
+  const annualRows = [];
+  for (const r of [...regionalMonthly, ...regional.filter((x) => x.periodicity === "S")]) {
+    const key = `${r.area}|${r.item.code}`;
+    const mark = r.periodicity === "R" ? "M13" : "S03";
+    if (seen.has(key) || ![...r.values.keys()].some((p) => p.endsWith(mark))) continue;
+    seen.add(key);
+    annualRows.push({ r, mark });
+  }
+  annualRows.sort((a, b) => bySort(a.r, b.r));
+  const areaYears = [...new Set(annualRows.flatMap(({ r, mark }) => [...r.values.keys()].filter((p) => p.endsWith(mark)).map((p) => p.slice(0, 4))))].sort();
+  cpiBuilt.push({ name: "CPI_지역_연평균", note: "소비자물가지수(CPI-U) · 지역 · 대도시권 · 연평균 — 원계열 칸: 월간(격월) 계열의 연평균 / 반기 계열의 연평균", freq: "연간", sa: "해당 없음(연평균)", area: "권역 · 인구 규모 · 대도시권", head: [...areaHead, "원계열"], indent: [4, 5], filter: true, periods: areaYears, rows: annualRows.map(({ r, mark }) => ({ cells: [...areaCells(r), mark === "M13" ? "월간(격월)" : "반기"], depth: r.item.level, get: (y) => r.values.get(`${y}${mark}`) })) });
+}
+
 // ── xlsx 쓰기 (fflate 로 직접 — lib/xlsx-market.ts 와 같은 방식) ──
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function colName(n) {
@@ -258,8 +412,8 @@ function colName(n) {
 const textCell = (ref, text, style = 0) => `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${esc(text)}</t></is></c>`;
 const numCell = (ref, num, style) => `<c r="${ref}" s="${style}"><v>${num}</v></c>`;
 const HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`;
-/** 탭 색 — 자료마다 다르게 (사용자 지시, 2026-12-10): PCE 파랑 · 가계지출조사(마이크로데이터 집계) 초록 · 가계지출조사 발표 표(확인용) 주황 · 안내 회색 */
-const TAB = { guide: "FF808080", pce: "FF0000FF", ce: "FF00A651", pub: "FFFF8C00" };
+/** 탭 색 — 자료마다 다르게 (사용자 지시, 2026-12-10): PCE 파랑 · 가계지출조사(마이크로데이터 집계) 초록 · 가계지출조사 발표 표(확인용) 주황 · CPI 보라 · 안내 회색 */
+const TAB = { guide: "FF808080", pce: "FF0000FF", ce: "FF00A651", pub: "FFFF8C00", cpi: "FF7030A0", analysis: "FFE60012" };
 const tab = (rgb) => `<sheetPr><tabColor rgb="${rgb}"/></sheetPr>`;
 const cols = (widths) => `<cols>${widths.map(([min, max, w]) => `<col min="${min}" max="${max}" width="${w}" customWidth="1"/>`).join("")}</cols>`;
 const frozen = (x, y) => `<sheetViews><sheetView workbookViewId="0"><pane xSplit="${x}" ySplit="${y}" topLeftCell="${colName(x)}${y + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>`;
@@ -351,11 +505,34 @@ function pumdSheetXml({ name, freq, periods, rows }) {
   return `${HEAD}${tab(TAB.ce)}${frozen(fixed.length, 2)}${cols([[1, 1, 30], [2, 2, 26], [3, 3, 10], [4, 4, 6], [5, 5, 52], [6, 6, 40], [7, 7, 10], [8, 8, 6], [9, periods.length + 8, 11]])}<sheetData>${out.join("")}</sheetData><autoFilter ref="A2:${last}"/></worksheet>`;
 }
 
+function cpiSheetXml({ note, head, indent, periods, rows, filter }) {
+  const out = [`<row r="1">${textCell("A1", head.includes("기준시점") ? `${note} — 지수(기준시점은 계열마다 다르다 — "기준시점" 칸)` : note, 1)}</row>`, headerRow(2, [...head, ...periods])];
+  rows.forEach((row, at) => {
+    const r = at + 3;
+    const cells = row.cells.map((value, i) => {
+      const ref = `${colName(i)}${r}`;
+      if (typeof value === "number") return numCell(ref, value, 0);
+      const padded = indent.includes(i) && value ? "  ".repeat(row.depth) + value : value;
+      return textCell(ref, padded, indent.includes(i) && row.depth === 0 ? 1 : 0);
+    });
+    periods.forEach((p, i) => {
+      const v = row.get(p);
+      if (v !== undefined) cells.push(numCell(`${colName(i + head.length)}${r}`, v, 3));
+    });
+    out.push(`<row r="${r}">${cells.join("")}</row>`);
+  });
+  const widths = head.map((h, i) => [i + 1, i + 1, h.startsWith("항목(영문)") ? 52 : h.startsWith("항목(국문)") ? 40 : h.startsWith("지역(영문)") ? 34 : h.startsWith("지역(국문)") ? 20 : h === "계열코드" || h === "기준시점" ? 19 : 9]);
+  const last = `${colName(head.length + periods.length - 1)}${rows.length + 2}`;
+  return `${HEAD}${tab(TAB.cpi)}${frozen(head.length, 2)}${cols([...widths, [head.length + 1, head.length + periods.length, 11]])}<sheetData>${out.join("")}</sheetData>${filter ? `<autoFilter ref="A2:${last}"/>` : ""}</worksheet>`;
+}
+
 const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 const guide = [
   ["美 소비 raw data — 개인소비지출(PCE) · 가계지출조사(CE)", true],
   [`기간: ${FROM_YEAR}년 ~ 가장 최근 발표분 · 만든 날 ${today}`],
-  ["탭 색: 파랑 = PCE(BEA) · 초록 = 가계지출조사 마이크로데이터 집계(BLS) · 주황 = 가계지출조사 발표 표(확인용) · 회색 = 안내. 단위와 실질 기준연도는 \"단위_기준연도\" 시트."],
+  ...(REAL_MODE ? [["이 파일의 분석 시트(빨간 탭)는 실질 기준이다 — 가계지출조사는 품목별 CPI 로 나눈 값, PCE 는 BEA 실질(연쇄가격). 짝지은 지수는 \"분석_실질화_기준\" 시트. raw 시트의 가계지출조사 값은 명목 그대로다."]] : []),
+  ["맨 앞의 빨간 탭(분석_…)은 이 자료로 정리한 분석이다 — 명목 기준, A4 세로 인쇄용. 그래프가 가리키는 값은 \"분석_그래프자료\" 시트에 있다."],
+  ["탭 색: 빨강 = 분석 · 파랑 = PCE(BEA) · 초록 = 가계지출조사 마이크로데이터 집계(BLS) · 주황 = 가계지출조사 발표 표(확인용) · 보라 = 소비자물가지수(CPI) · 회색 = 안내. 단위와 실질 기준연도는 \"단위_기준연도\" 시트."],
   [""],
   ["1. 개인소비지출(PCE) — 파란 탭", true],
   [`출처: 美 경제분석국(BEA) 국민소득생산계정(NIPA) 공개 일괄 파일 (${BASE}/)`],
@@ -376,7 +553,7 @@ const guide = [
         ["· 계산은 BLS 가 발표 표를 만드는 방식(통합 추정)을 따랐다: 품목마다 분류표(Integrated hierarchical grouping)가 정한 조사 한쪽 값만 쓴다 — \"조사\" 칸의 I = 면접, D = 일기(식품 세부 · 개인 위생용품 등)."],
         ["· 식품 · 주류 · 개인 위생·미용 · 오락 · 독서는 가장 세부 품목까지, 나머지 분야는 분류표 5단계까지 실었다."],
         ["· 품목 코드(UCC)가 해마다 합쳐지거나 나뉜다 — 없어진 품목은 그 뒤 해가 비고, 새 품목은 그 앞 해가 빈다. 상위 묶음 줄은 이어진다."],
-        ["· 연령 · 가구원 수 · 학력 · 취업자 수 · 점유 형태 · 지역 구분은 발표 표와 같다. 소득 5분위는 가구 파일의 소득 순위(INC_RANK)로, 직업은 가구주의 직종 · 고용 형태 · 미취업 사유로 나눴다(발표 표와 조금 다를 수 있다)."],
+        ["· 연령 · 가구원 수 · 학력 · 취업자 수 · 점유 형태 · 지역 구분은 발표 표와 같다. 소득 5분위는 가구 파일의 보정 소득 순위(INC_RNKM)로, 직업은 가구주의 직종 · 고용 형태 · 미취업 사유로 나눴다(발표 표와 조금 다를 수 있다)."],
         ["· 2019년 일기조사 파일(diary19.zip)이 없으면 2019년의 일기조사 품목과 그것이 든 상위 묶음(총지출 포함)은 비어 있다."],
         ["· 월간은 BLS 가 발표하지 않는 값이라 직접 만든 추정이다. 면접: 그 달 지출 합 ÷ 그 달을 조사 대상으로 삼은 가구. 일기: 그 달에 시작한 일기의 주간 지출 × (그 달 날수 ÷ 7)."],
         ["· 월간은 표본이 얇다(한 달 한 집단에 수백 가구) — 세부 품목 · 작은 집단일수록 들쭉날쭉하다. 여러 달을 묶어 보거나 연간과 함께 본다. 면접조사는 최근 석 달을 떠올려 답하므로 달 사이 배분이 고르지 않을 수 있다."],
@@ -394,6 +571,21 @@ const guide = [
         ["· 마이크로데이터 집계가 제대로 됐는지 견주어 보는 용도다. 연간만 있다."],
       ]
     : [["(아직 넣지 않았다 — node scripts/us-ce-fetch.mjs 가 us_consumption/ce_raw.json 을 만들면 들어간다)"]]),
+  [""],
+  ["4. 소비자물가지수(CPI-U, 전체 도시 소비자) — 보라 탭", true],
+  ...(cpiBuilt.length
+    ? [
+        ["출처: 美 노동통계국(BLS) CPI 원자료 파일(https://download.bls.gov/pub/time.series/cu/ 의 cu.item · cu.series · cu.data.0.Current)."],
+        ...cpiBuilt.map((s) => [`· ${s.name} — ${s.note} | ${s.periods[0]} ~ ${s.periods.at(-1)} | ${s.rows.length}줄`]),
+        ["· 단계 = BLS 품목 분류의 들여쓰기 깊이. 뒤쪽의 \"… 제외 전 품목\" · 상품 · 서비스 · 에너지 등은 특수 분류(묶음) 지수다."],
+        ["· 지수의 기준시점은 계열마다 다르다(대부분 1982-84=100, 새 품목은 1997년 12월=100 등) — 각 줄의 \"기준시점\" 칸. 수준끼리 비교하지 말고 변화율로 본다."],
+        ["· 계절조정 계열은 BLS 가 계절조정해 발표하는 품목만 있다(비계절조정보다 적다). 지역 지수는 계절조정이 없다."],
+        ["· 지역: 4개 권역과 그 아래 9개 구역, 인구 규모별, 23개 대도시권. 대도시권은 격월 또는 월간 발표이고 세부 품목은 반기 · 연평균만 있는 것이 많다."],
+        ["· 빈 칸은 그 기간에 BLS 가 값을 내지 않은 것이다(격월 지역, 표본 부족, 자료 수집 중단 등)."],
+        ["· CPI_가중치: BLS 가 해마다 내는 품목별 가중치 표(Relative importance, 표 1 미국 도시 평균)의 CPI-U 값 — 그 해 12월 기준, 전 품목 = 100. 2019년까지는 ri-archive-….zip 의 글자 표, 2020년부터는 브라우저로 저장한 웹 문서에서 읽었다. 2023년 표부터 BLS 가 가중치를 해마다 바꾼다(그 전에는 2년마다)."],
+        ["· 가중치 표의 \"Unsampled …\" 줄은 표본으로 가격을 조사하지 않는 품목의 몫이다. 품목코드가 빈 줄은 CPI 지수 파일에 같은 이름의 계열이 없는 것(이름이 바뀌었거나 지수를 내지 않는 품목)."],
+      ]
+    : [["(us_consumption/cpi/ 에 cu.item · cu.series · cu.data.0.Current 가 없어 넣지 못했다)"]]),
 ];
 const guideXml = `${HEAD}${tab(TAB.guide)}${cols([[1, 1, 170]])}<sheetData>${guide
   .map(([text, bold], i) => `<row r="${i + 1}">${text ? textCell(`A${i + 1}`, text, bold ? 1 : 0) : ""}</row>`)
@@ -422,6 +614,7 @@ const unitRows = [
     "해당 없음(실질 값 없음)",
     s.freq === "월간" ? "계절조정 안 함" : "해당 없음(연간)",
   ]),
+  ...cpiBuilt.map((s) => [s.name, `CPI-U (BLS) · ${s.area}`, s.freq, `${s.periods[0]} ~ ${s.periods.at(-1)}`, s.unit ? "가중치(비중)" : "물가지수", s.unit ?? "지수", s.base ?? "계열마다 다름 — 시트의 \"기준시점\" 칸(대부분 1982-84=100)", s.sa]),
   ...ceBuilt.map((s) => [
     s.name,
     "가계지출조사 발표 표 (BLS, FRED 경유)",
@@ -437,20 +630,71 @@ const unitXml = `${HEAD}${tab(TAB.guide)}${frozen(1, 1)}${cols([[1, 1, 24], [2, 
   .map((cells, i) => `<row r="${i + 2}">${cells.map((c, k) => textCell(`${colName(k)}${i + 2}`, c)).join("")}</row>`)
   .join("")}</sheetData></worksheet>`;
 
-const names = ["안내", "단위_기준연도", ...built.map((b) => b.spec.name), ...pumdBuilt.map((s) => s.name), ...ceBuilt.map((s) => s.name)];
-const sheetXmls = [guideXml, unitXml, ...built.map(pceSheetXml), ...pumdBuilt.map(pumdSheetXml), ...ceBuilt.map(ceSheetXml)];
-const files = {
-  "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`,
-  "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-  "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
-  "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-  // 서식 0 기본 · 1 굵게 · 2 천 단위 쉼표 · 3 소수 셋째 자리(지수)
-  "xl/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`,
-};
-sheetXmls.forEach((xml, i) => (files[`xl/worksheets/sheet${i + 1}.xml`] = xml));
+cpiBuilt.sort((a, b) => (a.name === "CPI_가중치") - (b.name === "CPI_가중치"));
+
+// ── 분석 시트 (빨간 탭, 맨 앞) — scripts/lib/us-analysis.mjs ──
+const pceOf = (name) => built.find((b) => b.spec.name === name)?.rows;
+let analysisArgs = { pumd, pceAnnual: pceOf("PCE_연간_명목"), pceMonthly: pceOf("PCE_월간_명목"), tabColor: TAB.analysis };
+if (REAL_MODE) {
+  if (!(pumd && cpiAnnual && pceOf("PCE_연간_실질") && FROM_YEAR > 2017)) throw new Error("--real 은 --from(2018 이후)과 함께, CPI 파일(us_consumption/cpi/)과 가계지출조사 집계가 있어야 한다");
+  const deflated = deflatePumd(pumd, cpiAnnual);
+  analysisArgs = {
+    pumd: deflated.pumd, pceAnnual: pceOf("PCE_연간_실질"), pceMonthly: pceOf("PCE_월간_실질"), tabColor: TAB.analysis,
+    real: { nominalOf: deflated.nominalOf, pceNominalMonthly: pceOf("PCE_월간_명목"), years: pumd.years, rows: deflated.rows.map((r) => ({ ...r, cpi: r.items.map((item) => `${cpiNameOf(item)} ${item}`).join(" + ") })) },
+  };
+}
+// 2017년부터의 판은 us-analysis.mjs, 시작 연도를 늦춘 판(최근 5년)은 식품 · 뷰티를 자세히 본 us-analysis-recent.mjs
+const analysis = pumd && pceOf("PCE_연간_명목") && FROM_YEAR > 2017 ? buildAnalysisRecent(analysisArgs) : pumd && pceOf("PCE_연간_명목") && FROM_YEAR <= pumd.years[0] ? buildAnalysis({ pumd, pceAnnual: pceOf("PCE_연간_명목"), pceMonthly: pceOf("PCE_월간_명목"), tabColor: TAB.analysis }) : null;
+if (!analysis) console.error("⚠ 분석 시트를 만들지 못했다 — 가계지출조사 집계(ce_pumd_tables.json)와 2017년부터의 PCE 가 있어야 한다");
+
+const rawSheets = [
+  ["안내", guideXml], ["단위_기준연도", unitXml],
+  ...built.map((b) => [b.spec.name, pceSheetXml(b)]), ...pumdBuilt.map((s) => [s.name, pumdSheetXml(s)]), ...ceBuilt.map((s) => [s.name, ceSheetXml(s)]), ...cpiBuilt.map((s) => [s.name, cpiSheetXml(s)]),
+].map(([name, xml]) => ({ name, xml, charts: [] }));
+const sheets = [...(analysis?.sheets ?? []), ...(ANALYSIS_ONLY ? [] : rawSheets)];
+const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const relsXml = (list) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, type, target]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"/>`).join("")}</Relationships>`;
+const overrides = [];
+const files = {};
+let chartCount = 0;
+sheets.forEach((sheet, i) => {
+  files[`xl/worksheets/sheet${i + 1}.xml`] = sheet.xml;
+  overrides.push(`<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+  if (!sheet.drawing) return;
+  // 그래프가 있는 시트: 시트 → 그림(drawing) → 그래프(chart) 로 이어진다
+  files[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = relsXml([["rId1", "drawing", `../drawings/drawing${i + 1}.xml`]]);
+  files[`xl/drawings/drawing${i + 1}.xml`] = sheet.drawing;
+  overrides.push(`<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`);
+  files[`xl/drawings/_rels/drawing${i + 1}.xml.rels`] = relsXml(sheet.charts.map((_, k) => [`rId${k + 1}`, "chart", `../charts/chart${chartCount + k + 1}.xml`]));
+  for (const xml of sheet.charts) {
+    chartCount += 1;
+    files[`xl/charts/chart${chartCount}.xml`] = xml;
+    overrides.push(`<Override PartName="/xl/charts/chart${chartCount}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`);
+  }
+});
+const printAreas = sheets.map((sheet, i) => (sheet.printArea ? `<definedName name="_xlnm.Print_Area" localSheetId="${i}">${esc(sheet.printArea)}</definedName>` : "")).join("");
+// 서식 0 기본 · 1 굵게 · 2 천 단위 쉼표 · 3 소수 셋째 자리(지수) — 그 뒤 번호는 분석 시트가 쓴다(us-analysis.mjs 의 Styles)
+const BASE_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`;
+Object.assign(files, {
+  "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${overrides.join("")}</Types>`,
+  "_rels/.rels": relsXml([["rId1", "officeDocument", "xl/workbook.xml"]]),
+  "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><sheets>${sheets.map((sheet, i) => `<sheet name="${esc(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${printAreas ? `<definedNames>${printAreas}</definedNames>` : ""}</workbook>`,
+  "xl/_rels/workbook.xml.rels": relsXml([...sheets.map((_, i) => [`rId${i + 1}`, "worksheet", `worksheets/sheet${i + 1}.xml`]), [`rId${sheets.length + 1}`, "styles", "styles.xml"]]),
+  "xl/styles.xml": analysis ? analysis.styles.xml() : BASE_STYLES,
+});
 
 mkdirSync(path.dirname(OUT), { recursive: true });
-writeFileSync(OUT, zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)]))));
+const bytes = zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+let written = OUT;
+try {
+  writeFileSync(OUT, bytes);
+} catch (error) {
+  // 엑셀에서 열어 둔 파일에는 쓸 수 없다 — 옆에 새 이름으로 쓰고 알린다(열린 파일은 건드리지 않는다)
+  if (error.code !== "EBUSY" && error.code !== "EPERM") throw error;
+  written = OUT.replace(/\.xlsx$/, "_새로만든것.xlsx");
+  writeFileSync(written, bytes);
+  console.error(`⚠ ${path.basename(OUT)} 이 열려 있어 덮어쓰지 못했다 — ${path.basename(written)} 로 저장했다. 엑셀에서 닫은 뒤 다시 실행하거나 이름을 바꾼다.`);
+}
 
 for (const { spec, periods, rows } of built) {
   const filled = rows.filter((r) => r.series?.size).length;
@@ -461,7 +705,8 @@ for (const s of ceBuilt) {
   const filled = s.rows.filter((r) => r.series && Object.keys(r.series).length).length;
   console.error(`${s.name.padEnd(18)} 집단 ${s.groups}  ${s.years[0]} ~ ${s.years.at(-1)}  ${s.rows.length}줄(값 있는 줄 ${filled})`);
 }
+for (const s of cpiBuilt) console.error(`${s.name.padEnd(18)} ${s.periods[0]} ~ ${s.periods.at(-1)}  ${s.rows.length}줄`);
 const total = (sheet, period) => built.find((b) => b.spec.name === sheet)?.rows[0].series?.get(period);
 console.error(`확인: 2017년 PCE 명목 ${total("PCE_연간_명목", "2017")} · 실질 ${total("PCE_연간_실질", "2017")} (기준연도면 같아야 한다)`);
 if (untranslated.size) console.error(`⚠ 국문 이름이 없는 항목 ${untranslated.size}개: ${[...untranslated].slice(0, 40).join(" | ")}`);
-console.error(`→ ${OUT}`);
+console.error(`→ ${written}`);

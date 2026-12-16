@@ -1,0 +1,183 @@
+{
+  "weekStart": "2026-12-10",
+  "weekEnd": "2026-12-17",
+  "generatedAt": "2026-12-17T08:45:24+09:00",
+  "model": "claude-code",
+  "issue": {
+    "headline": "AI 산업 부채 조달 우려 확산 後 美中 정상의 반도체 협력 합의(15일)로 일부 완화, 연준은 12월 기준금리 0.25%p 인상에 이어 2027년 2회 추가 긴축 시사하며 경계 지속",
+    "points": [
+      "10일 AI 관련 부채 조달 불안에 의회의 엔비디아 수출통제 준수 조사가 겹쳐 투자심리 위축, 15일 마이애미 G20 만찬에서 美中 정상이 반도체 협력에 합의(新華社)하며 갈등 완화 기대 부상",
+      "FOMC(9일, 美 기준)는 기준금리 0.25%p 인상하고 점도표에 2027년말 4.625% 제시, 이후 11월 근원 PPI 오름세·소매판매 호조와 연은 총재들의 긴축 발언에 1월 추가 단행 전망 강화"
+    ]
+  },
+  "outlook": "시장은 마이크론 실적(17일, 美 기준)과 일본은행 기준금리 결정(18일)에 주목",
+  "reaction": {
+    "headline": "AI 부채 우려·외국인 매도에 KOSPI 급락, 달러강세에 원달러 상승",
+    "items": [
+      {
+        "category": "원자재",
+        "text": "{{WTI}}는 美 하원의 對이란 전쟁 제동 표결과 IEA의 내년 공급과잉 전망(日 250만배럴)에 {{4개월來 최저}}, 다만 페르시아만 유조선 피격(16일)에 {{낙폭 축소}}"
+      },
+      {
+        "category": "금리",
+        "text": "{{美}}는 AI 우려發 안전자산 선호에 내렸으나 11월 소매판매 호조(16일)에 반등하며 {{약보합}}, {{韓}}은 외국인 주식 매도發 증시 약세 속 {{큰 폭 하락}}"
+      },
+      {
+        "category": "주가",
+        "text": "{{S&P500}}은 AI 부채 조달 우려에 큰 폭 조정 後 美中 반도체 협력 합의로 {{낙폭 일부 만회}}, {{KOSPI}}는 외국인의 9거래일 연속 순매도에 {{급락}}; 외국인, 14~15일 이틀간 삼성전자·SK하이닉스 2.5조원 매도 우위(16일 KOSPI는 0.6% 반등)"
+      },
+      {
+        "category": "외환",
+        "text": "{{원달러}}는 연준 추가 긴축 전망發 달러강세(달러인덱스 21개월來 최고)와 외국인 주식 매도에 {{큰 폭 상승}}, {{엔달러}}도 일본은행 회의(18일)를 앞둔 관망 속 {{오름세}}"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "미국 연준 12월 FOMC 회의 결과 및 평가",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37784&mn=001002",
+      "date": "2026-12-10"
+    },
+    {
+      "title": "[12.11] 미국 나스닥지수, 큰 폭 하락. 금리인상 전망 속 AI 데이터센터 건설 우려 증폭 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37787&mn=001002",
+      "date": "2026-12-11"
+    },
+    {
+      "title": "[12.16] 미국 11월 근원 생산자물가, 오름세 지속. 뉴욕 연은 총재는 추가 긴축 가능성 언급 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37804&mn=001002",
+      "date": "2026-12-16"
+    },
+    {
+      "title": "[12.17] 美中 정상회담, 반도체 협력 등에 합의. 美 11월 소매판매는 견조한 소비 시사 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37806&mn=001002",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "US stocks end mostly higher and bonds gain as oil drops",
+      "publisher": "GV Wire(Reuters)",
+      "url": "https://gvwire.com/2026/12/11/us-stocks-end-mostly-higher-and-bonds-gain-as-oil-drops/",
+      "date": "2026-12-11"
+    },
+    {
+      "title": "WTI gains more than 3% after Middle East tanker attacks as US crude stocks decline",
+      "publisher": "TMGM(FXStreet)",
+      "url": "https://www.tmgm.com/en-eu/analysis/market-news/article/wti-jumps-over-3-on-middle-east-tanker-attacks-us-crude-inventories-fall-202612161806",
+      "date": "2026-12-16"
+    },
+    {
+      "title": "코스피, 반도체 반등에 5000선 회복…외국인 9일째 '팔자' [fn마감시황]",
+      "publisher": "파이낸셜뉴스",
+      "url": "https://www.fnnews.com/news/202612161614203528",
+      "date": "2026-12-16"
+    },
+    {
+      "title": "외인, 삼전·닉스 2조4779억원 던지고…반도체 ETF 사들여",
+      "publisher": "강원도민일보",
+      "url": "https://www.kado.net/news/articleView.html?idxno=2091920",
+      "date": "2026-12-16"
+    }
+  ],
+  "indicators": [
+    {
+      "id": "sp500",
+      "label": "S&P 500",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 6974.08,
+        "time": "2026-12-16T21:36:38.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 7046.57
+      }
+    },
+    {
+      "id": "ust10",
+      "label": "美 10년물",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 4.907,
+        "time": "2026-12-16T23:30:32.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 4.929
+      }
+    },
+    {
+      "id": "kospi",
+      "label": "KOSPI",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 5039.69,
+        "time": "2026-12-16T23:38:27.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 5351.09
+      }
+    },
+    {
+      "id": "ktb3",
+      "label": "국고채 3년",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 3.478,
+        "time": "2026-12-16T06:58:03.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 3.628
+      }
+    },
+    {
+      "id": "usdkrw",
+      "label": "원/달러",
+      "unit": "원",
+      "digits": 1,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 1354.64,
+        "time": "2026-12-16T23:38:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 1332.1
+      }
+    },
+    {
+      "id": "wti",
+      "label": "WTI",
+      "unit": "$",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-17",
+        "value": 78.75,
+        "time": "2026-12-16T23:27:57.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-10",
+        "value": 81.91
+      }
+    }
+  ]
+}
