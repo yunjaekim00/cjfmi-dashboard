@@ -1,0 +1,183 @@
+{
+  "weekStart": "2026-12-11",
+  "weekEnd": "2026-12-18",
+  "generatedAt": "2026-12-18T07:50:38+09:00",
+  "model": "claude-code",
+  "issue": {
+    "headline": "마이크론의 애플向 $85억 메모리 공급계약(16일)과 사상 최대 분기 실적(17일)으로 AI 투자심리 회복, 이란의 호르무즈 유조선 공격(16일)에 원유 공급 차질 우려 재부각",
+    "points": [
+      "마이크론은 16일 애플과 $85억 규모 美 내 메모리 생산·공급 계약 발표, 17일 장 마감 後 회계 1Q 매출 $636억으로 자체 전망 상단($630억) 초과하며 차기 분기도 사상 최대 실적 예고",
+      "트럼프 대통령의 對이란 공격 가능성 언급 後 16일 혁명수비대가 호르무즈 유조선 4척 화재와 해협 '새 관리 국면' 발표, 이라크 바스라 인근 2척도 드론 피격되며 교전 재개 경계 확산"
+    ]
+  },
+  "outlook": "시장은 일본은행 기준금리 결정(18일) 後 엔화 향방과 美·이란 교전 재개 여부에 주목",
+  "reaction": {
+    "headline": "AI 투자심리 회복에 韓美 증시 반등, 유조선 피격에 유가·美 금리 상승",
+    "items": [
+      {
+        "category": "원자재",
+        "text": "{{WTI}}는 이란 혁명수비대의 호르무즈 유조선 공격(16일, 4척 화재)과 美 원유재고 예상 밖 감소(-210만배럴, 전주比)에 4개월來 최저에서 {{큰 폭 반등}}"
+      },
+      {
+        "category": "금리",
+        "text": "{{美}}는 11월 소매판매 호조와 유가 반등, 증시 급등發 안전자산 선호 약화로 {{상승}}, {{韓}}은 주초 내린 後 외국인 국채선물 매도(17일)에 되돌리며 {{보합}}"
+      },
+      {
+        "category": "주가",
+        "text": "{{S&P500}}은 AI 우려에 이틀 연속 내린 後 반도체株 급등으로 {{큰 폭 반등}}, {{KOSPI}}도 외국인의 10거래일째 순매도에도 기관 매수세 유입에 {{상승 전환}}; S&P500, 17일 3.2% 올라 올해 두 번째로 큰 일간 상승폭 기록(엔비디아·AMD 11%대 급등)"
+      },
+      {
+        "category": "외환",
+        "text": "{{원달러}}는 달러강세(달러인덱스 21개월來 최고)와 외국인 주식 매도에 {{상승}} 後 증시 반등으로 오름폭 축소, {{엔달러}}는 일본은행 회의(18일)를 앞두고 {{7월來 고점}}"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "[12.15] G20 회의, 의미 있는 성과는 기대난. 세인트루이스 연은 총재 금리인상 예상 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37801&mn=001002",
+      "date": "2026-12-15"
+    },
+    {
+      "title": "[12.16] 미국 11월 근원 생산자물가, 오름세 지속. 뉴욕 연은 총재는 추가 긴축 가능성 언급 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37804&mn=001002",
+      "date": "2026-12-16"
+    },
+    {
+      "title": "[12.17] 美中 정상회담, 반도체 협력 등에 합의. 美 11월 소매판매는 견조한 소비 시사 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37806&mn=001002",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "Stock market news for Dec. 17, 2026",
+      "publisher": "CNBC",
+      "url": "https://www.cnbc.com/2026/12/16/stock-market-today-live-updates.html",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "Micron Technology, Inc. Reports Record Results for the First Quarter of Fiscal 2027",
+      "publisher": "Micron(SEC 8-K)",
+      "url": "https://www.sec.gov/Archives/edgar/data/723125/000072312526000042/a2027q1ex991-pressrelease.htm",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "Oil prices climb for second day as tanker attacks fuel supply fears",
+      "publisher": "Euronews(Reuters)",
+      "url": "https://www.euronews.com/2026/12/17/oil-prices-climb-for-second-day-as-tanker-attacks-fuel-supply-fears",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "[마감시황] 반도체가 되살린 투자심리…코스피 2.26% 상승 마감",
+      "publisher": "아주경제",
+      "url": "https://www.ajunews.com/view/20261217162852974",
+      "date": "2026-12-17"
+    },
+    {
+      "title": "Japanese Yen strengthens as intervention fears persist ahead of BoJ rate decision",
+      "publisher": "FXStreet",
+      "url": "https://www.fxstreet.com/news/japanese-yen-strengthens-as-intervention-fears-persist-ahead-of-boj-rate-decision-202612170249",
+      "date": "2026-12-17"
+    }
+  ],
+  "indicators": [
+    {
+      "id": "sp500",
+      "label": "S&P 500",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 7196.6,
+        "time": "2026-12-17T22:04:54.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 7066.17
+      }
+    },
+    {
+      "id": "ust10",
+      "label": "美 10년물",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 4.989,
+        "time": "2026-12-17T22:04:35.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 4.883
+      }
+    },
+    {
+      "id": "kospi",
+      "label": "KOSPI",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 5153.66,
+        "time": "2026-12-17T11:15:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 5064.32
+      }
+    },
+    {
+      "id": "ktb3",
+      "label": "국고채 3년",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 3.503,
+        "time": "2026-12-17T07:17:57.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 3.555
+      }
+    },
+    {
+      "id": "usdkrw",
+      "label": "원/달러",
+      "unit": "원",
+      "digits": 1,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 1339.88,
+        "time": "2026-12-17T22:42:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 1325
+      }
+    },
+    {
+      "id": "wti",
+      "label": "WTI",
+      "unit": "$",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-18",
+        "value": 81.17,
+        "time": "2026-12-17T21:59:59.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-11",
+        "value": 77.2
+      }
+    }
+  ]
+}

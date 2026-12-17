@@ -158,7 +158,7 @@ npm run build && npm run start   # 프로덕션
 | 원/달러 | CNBC | `KRW=` (서울 현물) |
 | 원/엔(100엔) (종합 지표 카드) | CNBC | `JPYKRW=` × 100 |
 | 원/유로 · 원/위안 (종합 지표 카드) | CNBC | `EURKRW=` · `CNYKRW=` |
-| 정책금리 — 미국(목표범위 중간값) · 중국(LPR 1년) · 일본(콜금리 목표) · 유로존(ECB 예금금리) (종합 지표 카드) | BIS | `WS_CBPOL` 일별 `D.US` · `D.CN` · `D.JP` · `D.XM` — 키 없음, 며칠 늦게 올라온다 (`lib/sources/bis.ts`) |
+| 정책금리 — 미국(목표범위 상단값 — BIS 중간값 + 0.125%p) · 중국(LPR 1년) · 일본(콜금리 목표) · 유로존(ECB 예금금리) (종합 지표 카드) | BIS | `WS_CBPOL` 일별 `D.US` · `D.CN` · `D.JP` · `D.XM` — 키 없음, 며칠 늦게 올라온다 (`lib/sources/bis.ts`) |
 | 국채 금리 — 미국 2년 · 10년, 중국 · 일본 · 독일 · 프랑스 · 이탈리아 10년 (종합 지표 카드) | CNBC | `US2Y` · `US10Y` · `CN10Y` · `JP10Y` · `DE10Y` · `FR10Y` · `IT10Y` |
 | 주가지수 — KOSPI · KOSDAQ(당일 값, 15분쯤 지연) · S&P 500 · 나스닥 · 다우 · 상하이종합 · 항셍 · 닛케이 225 · 유로스톡스 50 · DAX · CAC 40 · FTSE MIB (종합 지표 카드) | CNBC | `.KS11` · `.KQ11` · `.SPX` · `.IXIC` · `.DJI` · `.SSEC` · `.HSI` · `.N225` · `.STOXX50E` · `.GDAXI` · `.FCHI` · `.FTMIB` |
 | 원자재 선물 근월물 — WTI · 브렌트유 · 천연가스 · 금 · 은 · 구리 · 옥수수 · 밀 · 대두 · 원당 · 커피 (종합 지표 카드) | CNBC | `@CL.1` · `@LCO.1` · `@NG.1` · `@GC.1` · `@SI.1` · `@HG.1` · `@C.1` · `@W.1` · `@S.1` · `@SB.1` · `@KC.1` |

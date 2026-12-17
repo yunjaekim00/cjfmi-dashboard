@@ -83,7 +83,7 @@ export const SERIES = {
   // ── 종합 지표 카드 전용 (사용자 지시, 2026-12-01: 금리 · 주가 · 환율 · 원자재가를 한국 · 미국 · 중국 · 일본 · EU 로) ──
   // 심볼은 2026-12-01 에 CNBC 이력(일별 봉)과 시세가 모두 오는 것을 확인한 것만 넣었다.
   // 정책금리 (BIS — lib/sources/bis.ts). 한국은 아래 ECOS 기준금리.
-  polUs: { source: "bis", label: "미국 정책금리(목표범위 중간값)", area: "US" },
+  polUs: { source: "bis", label: "미국 정책금리(목표범위 상단값)", area: "US" },
   polCn: { source: "bis", label: "중국 대출우대금리(LPR 1년)", area: "CN" },
   polJp: { source: "bis", label: "일본 정책금리(콜금리 목표)", area: "JP" },
   polEu: { source: "bis", label: "유로존 정책금리(ECB 예금금리)", area: "XM" },
@@ -291,7 +291,7 @@ export const CARDS: CardSpec[] = [
   policy("baseRate", "한국", "한국은행 기준금리"),
   bond("ktb3", "한국", "국고채 3년"),
   bond("ktb10", "한국", "국고채 10년"),
-  policy("polUs", "미국", "연준 정책금리(목표 중간값)"),
+  policy("polUs", "미국", "연준 정책금리(목표 상단값)"),
   bond("us2y", "미국", "미국 국채 2년"),
   bond("us10y", "미국", "미국 국채 10년"),
   policy("polCn", "중국", "대출우대금리(LPR 1년)"),
@@ -460,7 +460,7 @@ export const CHARTS: CatalogChart[] = [
     sources: ["한국은행"],
   },
   policyChart("polJp", "일본 정책금리", "콜금리 유도 목표"),
-  policyChart("polUs", "미국 정책금리", "연준 목표범위 중간값"),
+  policyChart("polUs", "미국 정책금리", "연준 목표범위 상단값"),
   policyChart("polEu", "유로존 정책금리", "ECB 예금금리"),
   policyChart("polCn", "중국 정책금리", "대출우대금리(LPR 1년)"),
   policyChart("polIn", "인도 정책금리", "정책금리"),
