@@ -119,14 +119,49 @@ export type BriefView = {
 /** 기간 버튼 하나에 해당하는 화면 — "2026-09"·"9월" */
 export type BriefPeriodView = { key: string; label: string; view: BriefView };
 
+/** 워드 보고서의 품목별 그래프 하나 — 월간 전년동월비(%). 공식 통계(명목·실질)와 카드 이용금액 월간환산 */
+export type ReportChart = {
+  title: string;
+  /** "2024-12" … 25개월 */
+  months: string[];
+  series: Array<{ name: string; role: "official" | "real" | "card"; values: Array<number | null> }>;
+  /** 혼자 튀는 값은 세로축 범위에서 빼고(축을 줄이고) 선이 넘어간 자리에 물결 표시를 붙인다 — 음식료품(명절 달) */
+  clip?: boolean;
+};
+
+/** 워드 보고서 맨 위 지표 그림 하나 — 최근 6주의 막대 */
+export type ReportTile = { label: string; value: number; periods: string[]; values: number[] };
+
+/**
+ * 주간 소비동향 워드 보고서(/api/consumption/docx)에 들어갈 자료 — 양식은 documents/consumption-report-template.docx.
+ * 문장의 {{…}} 는 빨간 강조(수치), 괄호 안은 작은 글씨로 나간다.
+ */
+export type WeeklyReport = {
+  /** 주 기준일(금요일) "2026-12-04" */
+  week: string;
+  /** "12월 1주차" */
+  weekLabel: string;
+  lines: { card: string; food: string; fashion: string; context: string; official: string };
+  /** 문장을 배경 파일(data/consumption-commentary.json 의 report)에서 가져온 줄 — 나머지는 수치에서 규칙으로 만든 문장 */
+  authored: string[];
+  tiles: ReportTile[];
+  charts: ReportChart[];
+};
+
 export type ConsumptionBrief = {
   fetchedAt: string;
+  /** 주간 워드 보고서 자료 — 카드 지표를 못 받았으면 null */
+  report?: WeeklyReport | null;
   /** 주간 — 나우캐스트 카드 이용금액(52주 전 대비)과 4주 평균 */
   weekly: BriefView | null;
   monthly: BriefView | null;
   quarterly: BriefView | null;
   /** 올해 1월부터 최근 달까지 — 달 버튼으로 고른다. 마지막이 최근 달(monthly 와 같다) */
   monthlyViews: BriefPeriodView[];
+  /** 최근 8주 — 주 버튼으로 고른다. 마지막이 최근 주(weekly 와 같다) */
+  weeklyViews?: BriefPeriodView[];
+  /** 주별 워드 보고서 자료 — 열쇠는 주 기준일 */
+  reports?: Record<string, WeeklyReport>;
   /** 올해 1분기부터 최근 분기까지 */
   quarterlyViews: BriefPeriodView[];
   status: SourceStatus[];

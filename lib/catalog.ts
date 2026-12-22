@@ -574,7 +574,7 @@ export const TABS: Array<{ id: TabId; label: string; group: TabGroupId }> = [
   { id: "consumption", label: "소비동향 모니터링", group: "real" },
   { id: "household", label: "가계동향조사", group: "real" },
   { id: "overview", label: "종합 지표", group: "finance" },
-  { id: "weekly", label: "주간 모니터링", group: "finance" },
+  { id: "weekly", label: "주간 금융시장 모니터링", group: "finance" },
   // 종합 지표의 네 묶음과 같은 순서 — 금리 · 주가 · 환율 · 원자재가 (주가 · 원자재가는 사용자 지시로 추가, 2026-12-01)
   { id: "rates", label: "금리", group: "finance" },
   { id: "stocks", label: "주가", group: "finance" },

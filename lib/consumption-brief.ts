@@ -14,6 +14,8 @@ import type {
   BriefTone,
   BriefView,
   ConsumptionBrief,
+  ReportChart,
+  WeeklyReport,
 } from "@/lib/consumption-brief-types";
 import { fetchEcosSeries } from "@/lib/sources/ecos";
 import { fetchCinemaDaily, fetchCinemaMonthly } from "@/lib/sources/kobis";
@@ -72,6 +74,10 @@ const IND: Record<string, Indicator> = {
   "retail.medicine": { name: "의약품", src: { kind: "retail", code: "G32" } },
   "retail.books": { name: "서적·문구", src: { kind: "retail", code: "G34" } },
   "retail.fuel": { name: "차량연료", src: { kind: "retail", code: "G35" } },
+  // 재화 형태별 — 워드 보고서의 [공식통계] 줄에 쓴다 (ECOS 901Y100 항목 목록으로 확인, 2026-12-22)
+  "retail.durable": { name: "내구재", src: { kind: "retail", code: "G1" } },
+  "retail.semidurable": { name: "준내구재", src: { kind: "retail", code: "G2" } },
+  "retail.nondurable": { name: "비내구재", src: { kind: "retail", code: "G3" } },
   // 서비스업생산지수
   "service.total": { name: "서비스업생산", src: { kind: "service", code: "I51A" } },
   "service.total.real": { name: "서비스업생산(불변)", src: { kind: "service", code: "I51A", real: true } },
@@ -557,13 +563,14 @@ type Words = {
 };
 const WORDS: Record<Mode, Words> = {
   weekly: {
-    yoy: "전년동기비",
+    yoy: "YoY",
     prev: "전주",
     unit: "주",
     trend: 4,
     same: "같은 주",
     compareTag: "비교",
-    periodText: (p) => `${Number(p.slice(5, 7))}/${Number(p.slice(8, 10))}주`,
+    // "12월 1주차" — 주 기준일(금요일)이 그 달의 몇째 주인지 (사용자 지시, 2026-12-22: "12/4주" 대신)
+    periodText: (p) => `${Number(p.slice(5, 7))}월 ${Math.ceil(Number(p.slice(8, 10)) / 7)}주차`,
     chartLabel: (p) => `${Number(p.slice(5, 7))}/${Number(p.slice(8, 10))}`,
   },
   monthly: {
@@ -599,6 +606,12 @@ type Commentary = {
   key?: string[];
   sections?: Record<string, string[]>;
   sources?: BriefReference[];
+  /**
+   * 워드 보고서(주간)의 요약 상자 문장 — 원인을 확인해 쓴 줄만 적는다. 없는 줄은 수치에서 규칙으로 만든다.
+   * card 는 "[카드소비]" 뒤의 흐름 한마디("증가세 둔화 지속"), 나머지는 한 줄 전체.
+   * {열쇠} 는 그 지표의 최근 값, {열쇠:prev} 는 직전 값, {열쇠:pair} 는 "직전→최근" 으로 바뀐다(월간 열쇠는 월간환산·공식 통계, wk. 열쇠는 주간).
+   */
+  report?: { card?: string; food?: string; fashion?: string; official?: string };
 };
 const COMMENTARY = commentaryFile as unknown as Record<"weekly" | "monthly" | "quarterly", Record<string, Commentary> | undefined>;
 /**
@@ -620,7 +633,8 @@ function authoredOverall(mode: Mode, period: string, get: (key: string) => Yoy):
 
 function applyCommentary(view: BriefView, mode: "weekly" | "monthly" | "quarterly", key: string): BriefView {
   const entry = COMMENTARY[mode]?.[key];
-  if (!entry) return view;
+  // 워드 보고서 문장(report)만 써 둔 기간은 화면에 붙일 배경이 없다
+  if (!entry || (!entry.overall && !entry.key?.length && !entry.sections)) return view;
   for (const section of view.sections) {
     const lines = entry.sections?.[section.id];
     if (lines?.length) section.background = lines;
@@ -1648,7 +1662,7 @@ function priceBlockOf(prices: PriceWeek[], ctx: Ctx, periods13: string[]): { blo
   const fallers = ranked.filter((item) => item.yoy < 0).slice(-3).reverse();
   if (risers.length) insights.push({ tag: "오른 품목", text: risers.map((item) => `${item.label} ${fmt(item.yoy)}`).join(", "), tone: "up" });
   if (fallers.length) insights.push({ tag: "내린 품목", text: fallers.map((item) => `${item.label} ${fmt(item.yoy)}`).join(", "), tone: "down" });
-  insights.push({ tag: "읽는 법", text: "막대는 농축수산물 소매가의 전년비(품목 중앙값), 선은 카드 식료품·음료 이용금액의 전년동기비 — 값이 올라 금액이 느는지, 물량이 주는지 가늠하는 참고", tone: "flat" });
+  insights.push({ tag: "읽는 법", text: "막대는 농축수산물 소매가의 전년비(품목 중앙값), 선은 카드 식료품·음료 이용금액의 YoY — 값이 올라 금액이 느는지, 물량이 주는지 가늠하는 참고", tone: "flat" });
 
   const byP = new Map(prices.map((week) => [week.p, week.all]));
   const cardByP = new Map(ctx.get("wk.card.01").map((x) => [x.p, x.v]));
@@ -1745,7 +1759,7 @@ function contextSectionOf(weeks: WeekContext[], ctx: Ctx, prices: PriceWeek[] = 
       insights.push({ tag: "공휴일", text: holidayText(latest.holidays, ago, "전년 같은 주"), tone: "flat" });
       summary.push(`평일 공휴일 ${latest.holidays}일`);
     }
-    insights.push({ tag: "읽는 법", text: "막대는 전년 같은 주 대비 기온 차, 선은 카드 이용금액 전년동기비 — 영향의 크기를 계산하지 않은 단순 비교", tone: "flat" });
+    insights.push({ tag: "읽는 법", text: "막대는 전년 같은 주 대비 기온 차, 선은 카드 이용금액 YoY — 영향의 크기를 계산하지 않은 단순 비교", tone: "flat" });
     blocks.push({
       title: "날씨 · 공휴일 — 5대 도시 평균",
       source: "Open-Meteo 재분석(서울·부산·대구·광주·대전 평균) · 미세먼지는 Open-Meteo 대기질 모형값(서울) · 공휴일은 증시(KOSPI)가 쉰 평일 수",
@@ -1805,7 +1819,7 @@ function contextSectionOf(weeks: WeekContext[], ctx: Ctx, prices: PriceWeek[] = 
       summary.push(`원/달러 환율 주간 ${fmt(latest.usdkrw)}`);
     }
     if (metrics.length) {
-      insights.push({ tag: "읽는 법", text: "막대는 그 주의 KOSPI·원/달러 환율 변동률(전주 말 대비), 선은 카드 이용금액 전년동기비 — 영향의 크기를 계산하지 않은 단순 비교", tone: "flat" });
+      insights.push({ tag: "읽는 법", text: "막대는 그 주의 KOSPI·원/달러 환율 변동률(전주 말 대비), 선은 카드 이용금액 YoY — 영향의 크기를 계산하지 않은 단순 비교", tone: "flat" });
       const financeChart = (label: string, values: Array<number | null>): BriefChart => ({ unit: "막대 주간 % · 선 %, YoY", periods, bar: { label, values }, lines: [cardLine], events: weekEvents });
       const charts = [
         ...(latest.kospi !== null ? [financeChart("KOSPI 주간 변동률", shown.map((week) => week.kospi))] : []),
@@ -1901,6 +1915,8 @@ async function loadPeriodContext(): Promise<{ monthly: Record<string, Level>; qu
       // 가공식품 — ECOS 901Y010 항목 2121 (StatisticItemList 로 확인, 2026-12-01)
       ["ctx.cpiProcessed", "2121"],
       ["ctx.cpiDining", "2231"],
+      // 신선식품지수 — ECOS 901Y010 항목 10 (StatisticItemList 로 확인, 2026-12-22). 워드 보고서의 (식생활) 줄에 쓴다
+      ["ctx.cpiFresh", "10"],
     ];
     await Promise.all(
       items.map(async ([key, code]) => {
@@ -2161,6 +2177,16 @@ function periodContextSectionOf(ctx: Ctx, anchor: string): { section: BriefSecti
   };
 }
 
+/** 카드 이용금액 4주 평균의 흐름 한마디 — 지금 값과 4주 전 값을 견준다 */
+function cardFlowOf(now: number, before: number): string {
+  const diff = now - before;
+  return Math.abs(diff) < 0.5
+    ? now > 0.5 ? "완만한 증가세 유지" : now < -0.5 ? "부진 지속" : "보합권 횡보"
+    : diff > 0
+      ? now > 0 ? "증가세 확대" : "부진 완화"
+      : now > 0 ? "증가세 둔화" : "부진 심화";
+}
+
 function weeklyViewOf(
   source: Record<string, Point[]>,
   context: { weeks: WeekContext[]; notes: string[]; prices?: PriceWeek[] } | null = null,
@@ -2270,13 +2296,7 @@ function weeklyViewOf(
     if (ma.length >= 5) {
       const now = ma.at(-1)!.v;
       const before = ma.at(-5)!.v;
-      const diff = now - before;
-      const flow =
-        Math.abs(diff) < 0.5
-          ? now > 0.5 ? "완만한 증가세 유지" : now < -0.5 ? "부진 지속" : "보합권 횡보"
-          : diff > 0
-            ? now > 0 ? "증가세 확대" : "부진 완화"
-            : now > 0 ? "증가세 둔화" : "부진 심화";
+      const flow = cardFlowOf(now, before);
       fallback = `${period} 카드 소비 ${flow}(${words.yoy} ${fmt(latest.v)}, 4주 평균 ${fmt(now)}·4주 전 ${fmt(before)})`;
     }
     // 카드 이용금액 월간환산의 추이 — 공식 통계가 아직 없는 달을 카드로 먼저 본 값
@@ -2341,8 +2361,8 @@ function weeklyViewOf(
 
   return applyCommentary({
     // 몇 주차인지 괄호로 (사용자 지시, 2026-12-01) — 주 기준일(금요일)이 그 달의 몇 번째 금요일인지로 센다: 11/13 은 11월 2주차
-    periodLabel: `${latest.p.slice(0, 4)}년 ${Number(latest.p.slice(5, 7))}월 ${Number(latest.p.slice(8, 10))}일 주 (${Number(latest.p.slice(5, 7))}월 ${Math.ceil(Number(latest.p.slice(8, 10)) / 7)}주차)`,
-    basis: "전년동기비(52주 전 같은 주 대비) · 주 기준일은 금요일 · 한 주 값과 4주 평균을 함께 본다",
+    periodLabel: `${latest.p.slice(2, 4)}년 ${Number(latest.p.slice(5, 7))}월 ${Math.ceil(Number(latest.p.slice(8, 10)) / 7)}주차(~${Number(latest.p.slice(5, 7))}/${Number(latest.p.slice(8, 10))}일)`,
+    basis: "YoY(52주 전 같은 주 대비) · 주 기준일은 금요일 · 한 주 값과 4주 평균을 함께 본다",
     headline: overall ?? headline,
     // 써 둔 총평 아래에는 등락을 되풀이하는 줄을 두지 않는다 — 수치는 바로 아래 지표 카드에 있다
     ...(overall && !authoredUsed ? { subHeadline } : {}),
@@ -2367,6 +2387,186 @@ function weeklyViewOf(
       ...(context?.notes ?? []),
     ],
   }, "weekly", latest.p);
+}
+
+// ───────────────────────── 워드 보고서(주간) ─────────────────────────
+
+/** 워드 보고서의 품목별 그래프 — 양식(documents/consumption-report-template.docx)의 표 순서 그대로 */
+const REPORT_CHARTS: Array<{ title: string; clip?: boolean; series: Array<{ key: string; name: string; role: "official" | "real" | "card" }> }> = [
+  {
+    title: "전체",
+    series: [
+      { key: "retail.total.real", name: "소매판매(실질)", role: "real" },
+      { key: "retail.total", name: "소매판매(명목)", role: "official" },
+      { key: "card.total", name: "신용카드 이용", role: "card" },
+    ],
+  },
+  { title: "의류 및 신발", series: [{ key: "retail.clothing", name: "소매판매(명목)", role: "official" }, { key: "card.fashion", name: "신용카드 이용", role: "card" }] },
+  { title: "음식료품", clip: true, series: [{ key: "retail.food", name: "소매판매(명목)", role: "official" }, { key: "card.food", name: "신용카드 이용(주류/담배포함)", role: "card" }] },
+  { title: "음식서비스", series: [{ key: "service.dining", name: "서비스업 생산(명목)", role: "official" }, { key: "card.dining", name: "신용카드 이용", role: "card" }] },
+  { title: "여가서비스", series: [{ key: "service.leisure", name: "서비스업 생산(명목)", role: "official" }, { key: "card.leisure", name: "신용카드 이용", role: "card" }] },
+  { title: "숙박서비스", series: [{ key: "service.lodging", name: "서비스업 생산(명목)", role: "official" }, { key: "card.lodging", name: "신용카드 이용", role: "card" }] },
+];
+const REPORT_MONTHS = 25;
+/** [공식통계] 줄에서 "○○·○○ 중심 부진"으로 꼽을 후보 — 소매판매액지수의 주요 품목 */
+const REPORT_RETAIL_ITEMS: Array<[string, string]> = [
+  ["retail.car", "승용차"],
+  ["retail.appliance", "가전"],
+  ["retail.telecom", "통신기기"],
+  ["retail.furniture", "가구"],
+  ["retail.clothing", "의복"],
+  ["retail.shoesbags", "신발 및 가방"],
+  ["retail.food", "음식료품"],
+  ["retail.medicine", "의약품"],
+  ["retail.cosmetics", "화장품"],
+  ["retail.fuel", "차량연료"],
+];
+
+/**
+ * 주간 워드 보고서 자료 — 요약 상자의 다섯 줄, 지표 그림 둘(최근 6주), 품목별 월간 그래프 여섯.
+ * 문장은 배경 파일의 report 에 써 둔 줄이 있으면 그것을(원인 설명), 없으면 수치에서 규칙으로 만든다(사실만).
+ * 그래프·수치·주차는 내려받을 때마다 최근 자료로 바뀐다.
+ */
+function weeklyReportOf(
+  source: Record<string, Point[]>,
+  monthly: Record<string, Yoy>,
+  extra: Record<string, Level>,
+  context: { weeks: WeekContext[]; prices?: PriceWeek[] } | null,
+  view: BriefView
+): WeeklyReport | null {
+  const weekly: Record<string, Yoy> = {};
+  for (const { code } of WEEKLY_INDUSTRIES) {
+    const built = weeklySeriesOf(source[`card:${code}`] ?? []);
+    weekly[`wk.card.${code}`] = built.raw;
+    weekly[`wk.card.${code}.ma4`] = built.ma4;
+  }
+  const raw = weekly["wk.card.total"];
+  const ma = weekly["wk.card.total.ma4"];
+  const latest = raw.at(-1);
+  const cardMonthly = monthly["card.total"] ?? [];
+  if (!latest || raw.length < 6 || ma.length < 6 || cardMonthly.length < 2) return null;
+
+  const week = latest.p;
+  const weekLabel = `${Number(week.slice(5, 7))}월 ${Math.ceil(Number(week.slice(8, 10)) / 7)}주차`;
+  const seriesOf = (key: string): Yoy => (key.startsWith("wk.") ? weekly[key] : monthly[key] ?? extra[key]) ?? [];
+  const bare = (value: number) => `${value > 0 ? "+" : value < 0 ? "△" : ""}${Math.abs(value).toFixed(1)}`;
+  const pairOf = (series: Yoy) => `${bare(series.at(-2)!.v)}→${fmt(series.at(-1)!.v)}`;
+  /** 써 둔 문장의 {열쇠} 를 값으로 — 값을 못 찾으면 null(규칙 문장을 쓴다) */
+  const fill = (template: string | undefined): string | null => {
+    if (!template) return null;
+    let missing = false;
+    const text = template.replace(/\{([\w.]+?)(?::(prev|pair))?\}/g, (_, key: string, mode?: string) => {
+      const series = seriesOf(key);
+      if (!series.length || (mode && series.length < 2)) {
+        missing = true;
+        return "";
+      }
+      return mode === "pair" ? pairOf(series) : fmt(series.at(mode === "prev" ? -2 : -1)!.v);
+    });
+    return missing ? null : text;
+  };
+  const entry = COMMENTARY.weekly?.[week]?.report;
+  const authored: string[] = [];
+  const pick = (name: "card" | "food" | "fashion" | "official", auto: string): string => {
+    const text = fill(entry?.[name]);
+    if (text) authored.push(name);
+    return text ?? auto;
+  };
+  const red = (text: string) => `{{${text}}}`;
+
+  // [카드소비] — 흐름 한마디 + 월간환산 · 4주 평균(4주 전 값)
+  const maNow = ma.at(-1)!.v;
+  const maBefore = ma.at(-5)!.v;
+  const flow = cardFlowOf(maNow, maBefore);
+  const flowPrev = cardFlowOf(ma.at(-2)!.v, ma.at(-6)!.v);
+  const cardPhrase = pick("card", flow === flowPrev && !flow.endsWith("유지") && !flow.endsWith("지속") && !flow.endsWith("횡보") ? `${flow} 지속` : flow);
+  const card = `${cardPhrase}, 월간환산(YoY) ${red(fmt(cardMonthly.at(-1)!.v))}, 4주 평균(YoY) ${red(fmt(maNow))}(4주 前 ${fmt(maBefore)})`;
+
+  // (식생활) — 카드 월간환산(음식료품 · 외식)과 그 달까지 나온 물가(신선식품 · 외식)
+  const moveText = (key: string) => {
+    const series = seriesOf(key);
+    return series.length >= 2 ? moveOf(series.at(-1)!.v, series.at(-2)!.v).text : null;
+  };
+  const foodParts: string[] = [];
+  for (const [cardKey, label, cpiKey, cpiLabel] of [
+    ["card.food", "내식소비", "ctx.cpiFresh", "신선식품 물가"],
+    ["card.dining", "외식소비", "ctx.cpiDining", "외식물가"],
+  ] as const) {
+    const now = seriesOf(cardKey).at(-1);
+    const move = moveText(cardKey);
+    if (!now || !move) continue;
+    const cpi = seriesOf(cpiKey).at(-1);
+    foodParts.push(`${cpi ? `${cpiLabel} ${cpi.v > 0 ? "상승" : cpi.v < 0 ? "하락" : "보합"}(${fmt(cpi.v)}) 속 ` : ""}${label}(${fmt(now.v)}) ${move}`);
+  }
+  const food = pick("food", foodParts.join(", "));
+
+  // (의류·신발) — 카드 월간환산의 직전 달 → 이번 달, 기온(전년 같은 주 대비)
+  const fashionSeries = seriesOf("card.fashion");
+  const weekCtx = context?.weeks.at(-1);
+  const tempGap = weekCtx && weekCtx.temp !== null && weekCtx.tempYearAgo !== null ? weekCtx.temp - weekCtx.tempYearAgo : null;
+  const fashion = pick(
+    "fashion",
+    fashionSeries.length >= 2
+      ? `${tempGap !== null && Math.abs(tempGap) >= 0.5 ? `전년보다 ${tempGap > 0 ? "높은" : "낮은"} 기온(${tempGap > 0 ? "+" : "△"}${Math.abs(tempGap).toFixed(1)}℃) 속 ` : ""}${moveText("card.fashion")}(${pairOf(fashionSeries)})`
+      : ""
+  );
+
+  // (소비 여건) — 화면의 [소비 여건] 줄 그대로, 수치만 강조
+  // 한 줄에 들어가게 "원/달러 환율 주간"은 "원/달러 주간"으로 줄인다(△ 가 셋이면 넘친다)
+  const contextLine = (view.bullets.find((bullet) => bullet.tag === "소비 여건")?.text ?? "").replace("원/달러 환율 주간", "원/달러 주간").replace(/[+△]?\d+(?:\.\d+)?%/g, (value) => red(value));
+
+  // [공식통계] — 가장 최근에 발표된 달의 소매판매(명목)
+  const retail = seriesOf("retail.total");
+  let officialAuto = "";
+  if (retail.length >= 2) {
+    const now = retail.at(-1)!;
+    const before = retail.at(-2)!;
+    const slowed = now.v < before.v;
+    const ranked = REPORT_RETAIL_ITEMS.map(([key, label]) => ({ label, at: seriesOf(key).find((x) => x.p === now.p) }))
+      .filter((item): item is { label: string; at: { p: string; v: number } } => Boolean(item.at))
+      .sort((a, b) => (slowed ? a.at.v - b.at.v : b.at.v - a.at.v))
+      .slice(0, 3);
+    const types = (["retail.durable", "retail.semidurable", "retail.nondurable"] as const)
+      .map((key) => ({ name: nameOf(key), at: seriesOf(key).find((x) => x.p === now.p) }))
+      .filter((item) => item.at)
+      .map((item) => `${item.name} ${fmt(item.at!.v)}`);
+    officialAuto =
+      `${WORDS.monthly.periodText(now.p)} 소비는 ${ranked.length ? `${ranked.map((x) => x.label).join("·")} 중심 ${slowed ? "부진" : "호조"}` : ""}` +
+      `${types.length ? `(${types.join(" ")})` : ""}${ranked.length ? " 등에 " : " "}명목 ${moveOf(now.v, before.v).text}(${pairOf(retail)})`;
+  }
+  const official = pick("official", officialAuto);
+
+  // 지표 그림 — 최근 6주
+  const tileOf = (label: string, series: Yoy) => {
+    const shown = series.slice(-6);
+    return { label, value: shown.at(-1)!.v, periods: shown.map((x) => WORDS.weekly.chartLabel(x.p)), values: shown.map((x) => x.v) };
+  };
+
+  // 품목별 그래프 — 카드 월간환산의 최근 달까지 25개월
+  const lastMonth = cardMonthly.at(-1)!.p;
+  const months: string[] = [];
+  for (let i = REPORT_MONTHS - 1; i >= 0; i -= 1) {
+    const date = new Date(Date.UTC(Number(lastMonth.slice(0, 4)), Number(lastMonth.slice(5, 7)) - 1 - i, 1));
+    months.push(date.toISOString().slice(0, 7));
+  }
+  const charts: ReportChart[] = REPORT_CHARTS.map((spec) => ({
+    title: spec.title,
+    ...(spec.clip ? { clip: true } : {}),
+    months,
+    series: spec.series.map((item) => {
+      const byP = new Map(seriesOf(item.key).map((x) => [x.p, x.v]));
+      return { name: item.name, role: item.role, values: months.map((p) => byP.get(p) ?? null) };
+    }),
+  }));
+
+  return {
+    week,
+    weekLabel,
+    lines: { card, food, fashion, context: contextLine, official },
+    authored,
+    tiles: [tileOf("카드 이용금액", raw), tileOf("카드 이용금액 4주 평균", ma)],
+    charts,
+  };
 }
 
 // ───────────────────────── 조회 ─────────────────────────
@@ -2749,8 +2949,58 @@ async function build(): Promise<ConsumptionBrief> {
   if (!monthlyView && !quarterlyView && !weeklyView) {
     throw new Error(status.find((entry) => !entry.ok)?.message ?? "소비동향 브리핑 자료를 받지 못했습니다.");
   }
+  // 주간 워드 보고서 자료 — 물가(ctx.cpi…)는 여건 자료에 전년동월비로 들어 있다
+  const report = weeklyView && weeklyData ? weeklyReportOf(weeklyData.series, weeklyMonthly, periodContext.monthly, weekContextWithPrices, weeklyView) : null;
+  // 주별 화면 — 최근 8주를 주 버튼으로 고른다 (사용자 지시, 2026-12-22). 지난 주는 그 주까지의 자료만 남기고 같은 규칙으로 다시 만든다.
+  // 공식 통계는 다음 달 말에 발표되므로, 그 주에 볼 수 있었던 달(주 기준일의 60일 전이 속한 달)까지만 남긴다 — 값은 이후 수정치가 반영된 지금 값이다.
+  const weeklyViews: BriefPeriodView[] = [];
+  const reports: Record<string, WeeklyReport> = {};
+  if (weeklyView && weeklyData) {
+    const weeks = weeklyData.series["card:total"].slice(-8).map((point) => point.date);
+    const monthBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 7);
+    for (const week of weeks) {
+      if (week === weeks.at(-1)) {
+        weeklyViews.push({ key: week, label: weeklyView.periodLabel, view: weeklyView });
+        if (report) reports[week] = report;
+        continue;
+      }
+      try {
+        const source = Object.fromEntries(Object.entries(weeklyData.series).map(([key, points]) => [key, points.filter((point) => point.date <= week)]));
+        const context = weekContextWithPrices
+          ? { weeks: weekContextWithPrices.weeks.filter((x) => x.p <= week), notes: weekContextWithPrices.notes, prices: (weekContextWithPrices.prices ?? []).filter((x) => x.p <= week) }
+          : null;
+        const cinema = weeklyCinema ? { yoy: cutAt(weeklyCinema.yoy, week), levels: cutAt(weeklyCinema.levels, week) } : null;
+        const officialUntil = monthBefore(week, 60);
+        const monthlyThen: Record<string, Yoy> = {};
+        const provisionalThen = new Map<string, { p: string; weeks: number }>();
+        for (const key of keys) {
+          const src = IND[key].src;
+          if (src.kind === "card") {
+            const card = cardSeries((cardWeekly[key] ?? []).filter((point) => point.date <= week));
+            monthlyThen[key] = card.monthly;
+            if (card.provisional) provisionalThen.set(key, card.provisional);
+          } else if (src.kind === "cinema") {
+            monthlyThen[key] = (monthly[key] ?? []).filter((x) => x.p < week.slice(0, 7));
+          } else if (src.kind !== "na") {
+            monthlyThen[key] = (monthly[key] ?? []).filter((x) => x.p <= officialUntil);
+          }
+        }
+        const view = weeklyViewOf(source, context, cinema, { series: monthlyThen, provisional: provisionalThen, levels: csiMonthly });
+        if (!view) continue;
+        weeklyViews.push({ key: week, label: view.periodLabel, view });
+        // 물가는 다음 달 초에 발표된다 — 주 기준일의 32일 전이 속한 달까지
+        const built = weeklyReportOf(source, monthlyThen, cutAt(periodContext.monthly, monthBefore(week, 32)), context, view);
+        if (built) reports[week] = built;
+      } catch {
+        // 지난 주 화면 하나를 못 만들어도 나머지는 그대로 낸다
+      }
+    }
+  }
   return polish({
     fetchedAt: new Date().toISOString(),
+    report,
+    weeklyViews,
+    reports,
     weekly: weeklyView,
     monthly: monthlyView,
     quarterly: quarterlyView,

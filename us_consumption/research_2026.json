@@ -1,0 +1,240 @@
+{
+  "about": "美 소비 2026년 분석의 '변화 요인' 배경 파일. scripts/us-consumption-2026.mjs 가 읽어 분석 시트의 요인 단락과 참고자료 시트를 만든다. 수집일 2026-12-22. 원문 페이지에서 수치를 직접 읽은 것만 실었고(검색 요약에만 나온 수치는 제외), 원 기관이 아닌 매체가 옮긴 것은 note 에 '2차 인용'으로 밝혔다. 문장 속 {pce:코드} = PCE 명목 증가율 '전년 → 올해', {g:코드} = 올해 증가율, {cpi:품목} = CPI 상승률, [키] = 출처.",
+  "sources": {
+    "eia": { "publisher": "EIA", "title": "Short-Term Energy Outlook, December 2026", "date": "2026-12-08", "url": "https://www.eia.gov/outlooks/steo/pdf/steo_full.pdf" },
+    "eiaApr": { "publisher": "EIA", "title": "Short-Term Energy Outlook, April 2026", "date": "2026-04-07", "url": "https://www.eia.gov/outlooks/steo/archives/Apr26.pdf" },
+    "waller": { "publisher": "Federal Reserve Board", "title": "Governor Waller speech (economic outlook)", "date": "2026-11-10", "url": "https://www.federalreserve.gov/newsevents/speech/waller20261110a.htm" },
+    "barr": { "publisher": "Federal Reserve Board", "title": "Governor Barr speech", "date": "2026-09-29", "url": "https://www.federalreserve.gov/newsevents/speech/barr20260929a.htm" },
+    "cnbcAir": { "publisher": "CNBC", "title": "Why airfares could rise even more, but airline profits won't", "date": "2026-10-05", "url": "https://www.cnbc.com/2026/10/05/airfare-prices-airline-profits.html" },
+    "swapa": { "publisher": "SWAPA", "title": "State of the Airline Industry — Q2 2026", "date": "2026-08-07", "url": "https://www.swapa.org/news/2026/state-of-the-airline-industry--q2-2026/" },
+    "irs": { "publisher": "IRS", "title": "Filing Season Statistics for Week Ending April 24, 2026", "date": "2026-04-24", "url": "https://www.irs.gov/newsroom/filing-season-statistics-for-week-ending-april-24-2026" },
+    "taxf": { "publisher": "Tax Foundation", "title": "Tracking Three IRS Datapoints in the 2026 Tax Filing Season", "date": "2026-04-16", "url": "https://taxfoundation.org/blog/2026-irs-data-tax-filing-season/" },
+    "aaf": { "publisher": "American Action Forum", "title": "This Year's Higher Tax Refunds: What's Driving Them", "date": "2026-04-15", "url": "https://www.americanactionforum.org/insight/this-years-higher-tax-refunds-whats-driving-them/" },
+    "fomcOct": { "publisher": "Federal Reserve Board", "title": "Minutes of the FOMC, October 27–28, 2026", "date": "2026-10-28", "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm" },
+    "fomcSep": { "publisher": "Federal Reserve Board", "title": "FOMC statement, September 16, 2026", "date": "2026-09-16", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm" },
+    "fomcDec": { "publisher": "Federal Reserve Board", "title": "FOMC statement, December 9, 2026", "date": "2026-12-09", "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm" },
+    "freddie": { "publisher": "Freddie Mac", "title": "Primary Mortgage Market Survey", "date": "2026-12-17", "url": "https://www.freddiemac.com/pmms" },
+    "beigeOct": { "publisher": "Federal Reserve Board", "title": "Beige Book, October 2026", "date": "2026-10-14", "url": "https://www.federalreserve.gov/monetarypolicy/beigebook202610-summary.htm" },
+    "beigeNov": { "publisher": "Federal Reserve Board", "title": "Beige Book, November 2026", "date": "2026-11-25", "url": "https://www.federalreserve.gov/monetarypolicy/beigebook202611-summary.htm" },
+    "lse": { "publisher": "New York Fed (Liberty Street Economics)", "title": "Tracking the K-Shaped Economy: Who's Driving Spending / What's Behind the Divide", "date": "2026-05-01", "url": "https://libertystreeteconomics.newyorkfed.org/2026/05/tracking-the-k-shaped-economy-whos-driving-spending/" },
+    "upi": { "publisher": "UPI", "title": "Consumer sentiment hits record low (University of Michigan, May preliminary)", "date": "2026-05-08", "url": "https://www.upi.com/Top_News/US/2026/05/08/consumer-sentiment-april-record-low-prices/1261778265310/", "note": "미시간대 발표를 보도한 기사(2차 인용)" },
+    "umich": { "publisher": "University of Michigan", "title": "Surveys of Consumers, December 2026 final", "date": "2026-12", "url": "https://www.sca.isr.umich.edu/" },
+    "fedsTariff": { "publisher": "Federal Reserve Board (FEDS Notes)", "title": "Detecting Tariff Effects on Consumer Prices in Real Time, Part II", "date": "2026-04-08", "url": "https://www.federalreserve.gov/econres/notes/feds-notes/detecting-tariff-effects-on-consumer-prices-in-real-time-part-II-20260408.html" },
+    "mpls": { "publisher": "Minneapolis Fed", "title": "Initially delayed, the pass-through of tariffs to consumer prices has arrived", "date": "2026-08-28", "url": "https://www.minneapolisfed.org/article/2026/initially-delayed-the-pass-through-of-tariffs-to-consumer-prices-has-arrived" },
+    "bain": { "publisher": "Bain & Company · NielsenIQ", "title": "The US Grocery Slowdown Is Real", "date": "2026-07-16", "url": "https://www.bain.com/insights/the-us-grocery-slowdown-is-real-snap-chart/" },
+    "fnCircana": { "publisher": "FoodNavigator-USA", "title": "The next grocery battle isn't price, it's relevance (Circana)", "date": "2026-07-15", "url": "https://www.foodnavigator.com/Article/2026/07/15/the-next-grocery-battle-isnt-price-its-relevance/", "note": "Circana 수치를 옮긴 전문지(2차 인용)" },
+    "fnSnap": { "publisher": "FoodNavigator-USA", "title": "US grocery sales fall as SNAP changes shift shopping (Circana · NIQ · FMI)", "date": "2026-08-21", "url": "https://www.foodnavigator.com/Article/2026/08/21/us-grocery-sales-fall-as-snap-changes-shift-shopping/", "note": "Circana · NIQ · FMI 수치를 옮긴 전문지(2차 인용)" },
+    "cornell": { "publisher": "Cornell SC Johnson College of Business", "title": "SNAP overhaul", "date": "2026-08-20", "url": "https://business.cornell.edu/news/2026/08/20/snap-overhaul/" },
+    "grocerydive": { "publisher": "Grocery Dive", "title": "Pardon the Disruption: 6 takeaways from the grocery industry in 2026", "date": "2026-12-15", "url": "https://www.grocerydive.com/news/pardon-the-disruption-grocery-industry-takeaways-2026/877142/" },
+    "ers": { "publisher": "USDA ERS", "title": "Food Price Outlook — Summary Findings", "date": "2026-11-24", "url": "https://www.ers.usda.gov/data-products/food-price-outlook/summary-findings" },
+    "fortuneVeg": { "publisher": "Fortune · The Conversation", "title": "Why lettuce and tomato prices are rising (E. Canales, Mississippi State)", "date": "2026-07-19", "url": "https://fortune.com/2026/07/19/lettuce-tomato-prices-tariff-mexico-trade-deal/" },
+    "stonex": { "publisher": "StoneX", "title": "Retail prices stay elevated as futures fall, exposing a deepening disconnect in the coffee market", "date": "2026-05-18", "url": "https://www.stonex.com/en-us/insights/retail-prices-stay-elevated-as-futures-fall-exposing-a-deepening-disconnect-in-the-coffee-market/" },
+    "nra": { "publisher": "National Restaurant Association", "title": "Total restaurant industry sales", "date": "2026-12-16", "url": "https://restaurant.org/research-and-media/research/restaurant-economic-insights/economic-indicators/total-restaurant-industry-sales/" },
+    "nraTraffic": { "publisher": "National Restaurant Association", "title": "Same-store sales and customer traffic", "date": "2026-11-30", "url": "https://restaurant.org/research-and-media/research/restaurant-economic-insights/economic-indicators/same-store-sales-and-customer-traffic/" },
+    "mcd": { "publisher": "McDonald's (SEC 8-K)", "title": "Third quarter 2026 results", "date": "2026-11-04", "url": "https://www.sec.gov/Archives/edgar/data/63908/000006390826000080/exhibit991-9302026.htm" },
+    "brinker": { "publisher": "Brinker International (SEC 8-K)", "title": "First quarter fiscal 2027 results", "date": "2026-10-28", "url": "https://www.sec.gov/Archives/edgar/data/703351/000070335126000036/fy27q1ex991-earningsrelease.htm" },
+    "bofaDining": { "publisher": "Bank of America Institute", "title": "Taste test: Where consumers are dining out", "date": "2026-02-12", "url": "https://institute.bankofamerica.com/content/dam/economic-insights/where-consumers-are-dining-out.pdf", "note": "2026년 초 보고서, 자료는 주로 2025년" },
+    "espnBeer": { "publisher": "ESPN", "title": "World Cup beer sales hopping in host cities (Beer Institute)", "date": "2026-07-17", "url": "https://www.espn.com/soccer/story/_/id/49384849/world-cup-beer-sales-hopping-host-cities-us", "note": "맥주협회 수치를 보도한 기사(2차 인용)" },
+    "gallup": { "publisher": "NACS Daily", "title": "Gallup: Drinking remains at record low", "date": "2026-08-31", "url": "https://convenience.org/stay-current/news/2026/august/31/gallup-drinking-remains-at-record-low", "note": "갤럽 조사를 옮긴 협회 소식(2차 인용)" },
+    "numerator": { "publisher": "Numerator", "title": "From K to E: E-shaped retail spending", "date": "2026-12-03", "url": "https://www.numerator.com/resources/blog/e-shaped-retail-spending/" },
+    "pba": { "publisher": "Professional Beauty Association", "title": "Pro Beauty Pulse: July 2026 Insights", "date": "2026-08-14", "url": "https://www.probeauty.org/pro-beauty-pulse-july-2026-insights/" },
+    "amspa": { "publisher": "American Med Spa Association", "title": "What research from 100+ medspa brands reveals about growth in 2026", "date": "2026-08-07", "url": "https://www.americanmedspa.org/news/what-research-from-100-medspa-brands-reveals-about-growth-in-2026/" },
+    "amspa2": { "publisher": "American Med Spa Association", "title": "2026 Medical Spa State of the Industry Report", "date": "2026-12-09", "url": "https://www.americanmedspa.org/news/amspas-2026-medical-spa-state-of-the-industry-report-is-live/" },
+    "ulta": { "publisher": "Ulta Beauty (SEC 8-K)", "title": "Third quarter fiscal 2026 results", "date": "2026-12-03", "url": "https://www.sec.gov/Archives/edgar/data/0001403568/000110465926134325/ulta-ex99d1.htm" },
+    "retaildiveBeauty": { "publisher": "Retail Dive", "title": "Fragrance, beauty sales growth in first half of 2026 (Circana)", "date": "2026-08-24", "url": "https://www.retaildive.com/news/fragrance-beauty-sales-growth-first-half-2026/828479/", "note": "Circana 수치를 옮긴 전문지(2차 인용)" },
+    "mmr": { "publisher": "Mass Market Retailers", "title": "Circana: Beauty consumers display resilience", "date": "2026-11-12", "url": "https://massmarketretailers.com/circana-beauty-consumers-display-resilience/", "note": "Circana 수치를 옮긴 전문지(2차 인용)" },
+    "cbs": { "publisher": "CBS News", "title": "Beauty products, tariffs and rising costs", "date": "2026-11-24", "url": "https://www.cbsnews.com/news/beauty-products-tariffs-gas-prices-rising-costs/" },
+    "kbeauty": { "publisher": "Personal Care Insights", "title": "South Korea K-beauty exports", "date": "2026-10-06", "url": "https://www.personalcareinsights.com/news/south-korea-k-beauty-exports.html", "note": "수출 통계를 옮긴 전문지(2차 인용)" },
+    "niq": { "publisher": "NielsenIQ", "title": "How TikTok Shop is reshaping beauty ecommerce in the U.S.", "date": "2026-03-31", "url": "https://nielseniq.com/global/en/insights/infographic/2026/niq-perspective-how-tiktok-shop-is-reshaping-beauty-ecommerce-in-the-u-s/" },
+    "modernretail": { "publisher": "Modern Retail", "title": "Pharmacy closures in 2025 reshaped where people buy health products", "date": "2026-01-02", "url": "https://www.modernretail.co/operations/pharmacy-closures-in-2025-reshaped-where-people-buy-health-products/", "note": "2025년 폐점 집계 — 2026년 판매 감소와의 연결은 본 분석의 해석" },
+    "juststyle": { "publisher": "Just Style", "title": "US retail sales, April 2026 (NRF)", "date": "2026-05-14", "url": "https://www.just-style.com/news/us-retail-sales-april/" },
+    "aafa": { "publisher": "AAFA", "title": "AAFA Reacts to Supreme Court Tariff Decision", "date": "2026-02-20", "url": "https://www.aafaglobal.org/AAFA/AAFA_News/2026_Press_Releases/AAFA_Reacts_to_Supreme_Court_Tariff_Decision_Urges_Expeditious_Refunds.aspx" },
+    "wgc": { "publisher": "World Gold Council", "title": "Gold Demand Trends Q3 2026 — Jewellery", "date": "2026-11-03", "url": "https://www.gold.org/goldhub/research/gold-demand-trends/gold-demand-trends-q3-2026/jewellery" },
+    "signet": { "publisher": "Signet Jewelers (SEC 8-K)", "title": "Third quarter fiscal 2027 results", "date": "2026-12-02", "url": "https://www.sec.gov/Archives/edgar/data/0000832988/000083298826000290/fy27ex99112x02x26pressrele.htm" },
+    "piper": { "publisher": "Retail Dive", "title": "Teen spending grows (Piper Sandler Taking Stock With Teens, fall 2026)", "date": "2026-10-21", "url": "https://www.retaildive.com/news/teen-spending-grows-trade-athletic-apparel-fashion-piper-sandler/833565/", "note": "파이퍼샌들러 조사를 옮긴 전문지(2차 인용)" },
+    "globaldata": { "publisher": "GlobalData", "title": "2026 FIFA World Cup sets new benchmark for sports ticketing revenue", "date": "2026-08-11", "url": "https://www.globaldata.com/media/sport/2026-fifa-world-cup-sets-new-benchmark-for-sports-ticketing-revenue-reveals-globaldata/" },
+    "bofaWC": { "publisher": "Bank of America Institute", "title": "On the ball: World Cup 2026 final score", "date": "2026-08", "url": "https://institute.bankofamerica.com/economic-insights/on-the-ball-2026-final-score.html" },
+    "fos": { "publisher": "Front Office Sports", "title": "MLB attendance rises for fourth straight year", "date": "2026-09-27", "url": "https://frontofficesports.com/article/mlb-attendance-fourth-straight-year/" },
+    "boxoffice": { "publisher": "Paul Dergarabedian (Substack)", "title": "The Calm Before the Box Office Storm", "date": "2026-12-07", "url": "https://dergarabedianboxoffice.substack.com/p/the-calm-before-the-box-office-storm" },
+    "livenation": { "publisher": "Live Nation (SEC 8-K)", "title": "Third quarter 2026 results", "date": "2026-11-05", "url": "https://www.sec.gov/Archives/edgar/data/0001335258/000133525826000052/lyv-2026q3xex991er.htm" },
+    "pollstar": { "publisher": "Pollstar", "title": "2026 Year End Business Analysis", "date": "2026-12-11", "url": "https://news.pollstar.com/2026/12/11/year-end-business-analysis-2026/" },
+    "fortuneStream": { "publisher": "Fortune", "title": "Streaming service prices 2026", "date": "2026-09-09", "url": "https://fortune.com/2026/09/09/streaming-service-prices-2026-cord-cutting-cable/" },
+    "toy": { "publisher": "The Toy Association", "title": "Circana: U.S. toy industry grows 20% year to date", "date": "2026-11-12", "url": "https://www.toyassociation.org/ta/PressRoom2/News/2026-News/circana-us-toy-industry-grows-20-year-to-date.aspx", "note": "Circana 수치를 옮긴 협회 발표(2차 인용)" },
+    "idc": { "publisher": "IDC", "title": "PC market enters volatile territory as memory shortage persists through 2027", "date": "2026-06-02", "url": "https://www.idc.com/resource-center/blog/pc-market-enters-volatile-territory-as-memory-shortage-persists-through-2027/" },
+    "nmma": { "publisher": "NMMA", "title": "New powerboat retail sales (rolling 12 months to February 2026)", "date": "2026-05-13", "url": "https://www.nmma.org/statistics/article/25499" },
+    "naspl": { "publisher": "NASPL Insights", "title": "A Powerful Bounce Back (FY26 lottery sales)", "date": "2026-12-15", "url": "https://www.nasplinsights.com/post/a-powerful-bounce-back" },
+    "fortunePred": { "publisher": "Fortune (Bloomberg)", "title": "Prediction markets take sports-betting share during the World Cup", "date": "2026-07-19", "url": "https://fortune.com/2026/07/19/prediction-markets-sports-betting-world-cup-kalshi-polymarket-fan-duel-draftkings/" },
+    "plnt": { "publisher": "Planet Fitness (SEC 8-K)", "title": "Third quarter 2026 results", "date": "2026-11-05", "url": "https://www.sec.gov/Archives/edgar/data/1637207/000163720726000047/plntq32026pressreleaseex991.htm" },
+    "lifetime": { "publisher": "Life Time", "title": "Third quarter 2026 financial results", "date": "2026-10-29", "url": "https://ir.lifetime.life/news-events/press-releases/detail/1241/life-time-reports-third-quarter-2026-financial-results" },
+    "hoteldive": { "publisher": "Hotel Dive", "title": "CoStar, Tourism Economics upgrade 2026 hotel performance outlook", "date": "2026-11-24", "url": "https://www.hoteldive.com/news/costar-tourism-economics-upgrade-2026-hotel-performance-outlook/875559/", "note": "CoStar 전망을 옮긴 전문지(2차 인용)" },
+    "ntto": { "publisher": "NTTO (US Department of Commerce)", "title": "2026 Q2 Results of the Survey of International Air Travelers", "date": "2026", "url": "https://www.trade.gov/feature-article/2026-q2-results-survey-international-air-travelers" },
+    "deloitte": { "publisher": "Deloitte", "title": "Holiday travelers adjust budgets (2026 holiday travel survey)", "date": "2026-11-17", "url": "https://www.deloitte.com/us/en/about/press-room/deloitte-holiday-travelers-adjust-budgets.html" },
+    "bofaDec": { "publisher": "Bank of America Institute", "title": "Consumer Checkpoint, December 2026", "date": "2026-12-11", "url": "https://institute.bankofamerica.com/economic-insights/consumer-checkpoint-december-2026.html" },
+    "bofaJan": { "publisher": "Bank of America Institute", "title": "Consumer Checkpoint, January 2026", "date": "2026-01", "url": "https://institute.bankofamerica.com/economic-insights/consumer-checkpoint-january-2026.html" },
+    "bofaGen": { "publisher": "Bank of America Institute", "title": "Will younger-gen spending hit a gas-price speed bump?", "date": "2026-03", "url": "https://institute.bankofamerica.com/economic-insights/generational-spending-update.html" },
+    "bofaOld": { "publisher": "Bank of America Institute", "title": "COLA comfort for older consumers?", "date": "2026-10", "url": "https://institute.bankofamerica.com/economic-insights/older-generation-spending.html" },
+    "jpmci": { "publisher": "JPMorgan Chase Institute", "title": "More U.S. households are supporting spending by drawing on investment wealth", "date": "2026-09-17", "url": "https://www.jpmorganchase.com/institute/all-topics/household-financial-health/drawing-on-investment-wealth" },
+    "visa": { "publisher": "Visa", "title": "Holiday spending forecast 2026", "date": "2026-11-05", "url": "https://usa.visa.com/about-visa/newsroom/press-releases.releaseId.22931.html" },
+    "zandi": { "publisher": "Financial Advisor Magazine", "title": "Here's how high-income Americans keep spending in a shaky economy (Moody's estimate)", "date": "2026-09-29", "url": "https://www.fa-mag.com/news/here-s-how-high-income-americans-keep-spending-in-a-shaky-economy-88650.html", "note": "무디스 추정치를 옮긴 매체(2차 인용) — 무디스 원자료는 찾지 못함" },
+    "fedsSCF": { "publisher": "Federal Reserve Board (FEDS Notes)", "title": "Measuring Spending in the Survey of Consumer Finances", "date": "2026-10-09", "url": "https://www.federalreserve.gov/econres/notes/feds-notes/measuring-spending-in-the-survey-of-consumer-finances-20261009.html" },
+    "feds035": { "publisher": "Federal Reserve Board (FEDS 2026-035)", "title": "Paying More and Buying Less: 2025 Tariffs and U.S. Household Spending", "date": "2026-06", "url": "https://www.federalreserve.gov/econres/feds/index.htm", "note": "초록에서 확인" },
+    "brookings": { "publisher": "Brookings", "title": "Shock, awe, and economic fallout: ICE enforcement employment effects in US cities", "date": "2026-05-29", "url": "https://www.brookings.edu/articles/ice-enforcement-employment-effects-us-cities/" },
+    "ucla": { "publisher": "UCLA Latino Policy & Politics Institute", "title": "The Cost of Fear: immigration enforcement and small businesses in Los Angeles", "date": "2026-07-22", "url": "https://latino.ucla.edu/research/immigration-enforcement-small-businesses-los-angeles/" }
+  },
+  "sections": {
+    "overview": [
+      { "head": "휘발유·에너지 {pce:DGOERC}, 항공 운송 {pce:DAITRC} : 2월 말 이란 군사 충돌 후 호르무즈 해협 사실상 봉쇄", "details": ["브렌트유 연평균 69달러('25) → 96달러('26), 항공유 도매가 2.18 → 3.54달러/갤런 [eia]"] },
+      { "head": "가처분소득 지지, 저축률 하락 : 세금 환급 확대(일회성)와 고소득층 순자산 증가", "details": ["평균 환급액 11.0% 증가(4/24 누계) [irs], 절반 넘는 지역 연준이 고소득층 주도 소비 보고(10월 베이지북) [beigeOct]"] },
+      { "head": "가정 내 식품·음료 {pce:DFXARC} : 판매 수량 감소를 가격이 메우는 구조", "details": ["식료품 판매 수량 6월 △1.8%(YoY) [bain], SNAP 근로 요건 강화(3/1)로 약 160만 가구 영향 [cornell], 대형마트·할인점으로 이동 [fnSnap]"] },
+      { "head": "외식 {pce:DFSERC} : 패스트푸드는 객수 감소, 풀서비스는 가성비 캐주얼다이닝 선전", "details": ["맥도날드 3분기 美 동일점포 매출 △0.2% [mcd], 칠리스 동일점포 매출 +10.1%(객수 +6.4%) [brinker]"] },
+      { "head": "개인 미용 서비스 {pce:DPCSRC} : 방문 수보다 단가 인상, 메디스파 기존 고객의 지출 확대", "details": ["미용실 상반기 평균 시술 단가 +3.04%·방문 고객 감소 [pba], 메디스파 매장 중위 매출 +19.2%·신규 고객 수 +1.2% [amspa]"] },
+      { "head": "의류·신발 {pce:DCLORC}, 보석·시계 {pce:DJRYRC} : 관세 전가와 금값", "details": ["의류·신발 물가 상승률 +0.3%('25.12) → +3.5%('26.7) [mpls], 美 금 장신구 수요 물량 △18%·금액 유지 [wgc]"] },
+      { "head": "관람 입장료 {pce:DADMRC} : 월드컵(6/11~7/19), 박스오피스 회복, 대형 공연", "details": ["박스오피스 매출 12/6 누계 +17.1% [boxoffice], 라이브네이션 3분기 북미 관객 +13% [livenation], 개최 도시 외지인 카드 지출 증가율 +17% 이상 [bofaWC]"] },
+      { "head": "영상·음원 스트리밍 {pce:DVIDRC} : 주요 서비스의 연쇄 요금 인상", "details": ["넷플릭스(3월)·피콕(8월)·애플TV(8월) 등 인상, 1년간 스트리밍 요금 상승률 +11.8% [fortuneStream]"] },
+      { "head": "게임·완구·취미용품 {pce:DDOLRC}, 정보처리 기기 {pce:DIPERC} : 수집품·트레이딩카드 열풍, 메모리 부족發 PC 가격 상승", "details": ["완구 1~9월 금액 +20%·수집품 +56% [toy], '26년 PC 평균 판매가 상승률 +17% 전망 [idc]"] }
+    ],
+    "env": [
+      { "head": "유가 : 2월 말 이란 군사 충돌 후 호르무즈 해협 사실상 봉쇄가 휘발유·항공료 급등의 출발점", "details": [
+        "브렌트유 연평균 69달러('25) → 96달러('26), 분기별 81 → 103 → 96 → 105달러 : 휘발유 소매가 3.10 → 3.84달러/갤런 [eia]",
+        "항공유 도매가 2.18 → 3.54달러/갤런 : 운임·수수료로 전가, 5월 스피릿항공 운항 중단으로 美 공급석 약 1~2% 감소 [eia][cnbcAir]"
+      ] },
+      { "head": "소득 : 세금 환급 확대가 상반기 가처분소득 지지, 일회성 성격", "details": [
+        "'26년 환급 시즌(4/24 누계) 평균 환급액 2,945 → 3,268달러(+11.0%), 환급 총액 2,657억 → 3,129억 달러(+17.8%) [irs]",
+        "'25년 소득분부터 적용된 감세(표준공제 확대, 팁·초과근무·고령자 공제 등)가 원천징수표에 반영되지 않아 더 걷힌 세금이 환급으로 지급 [taxf][aaf]",
+        "원천징수 조정 뒤에는 효과 소멸 전망 [aaf] : 저축률이 연초 5%대에서 하반기 3~4%대로 낮아진 흐름과 같은 방향(본 분석의 해석)"
+      ] },
+      { "head": "소비 지지 : 고소득층은 순자산 증가, 저·중소득층은 필수재 가격 부담", "details": [
+        "10월 FOMC 의사록 : 높은 가계 순자산이 지출 지지, 필수재 가격 상승이 저·중소득층 가계 압박 [fomcOct]",
+        "10월 베이지북 : 절반 넘는 지역 연준이 고소득층 주도 소비 보고 / 11월 : 소비 '거의 변화 없음', 가격 민감, 높은 연료비·금리로 자동차 판매 둔화 [beigeOct][beigeNov]",
+        "뉴욕 연준 : '23년 이후 소매지출 증가는 연소득 12.5만 달러 이상 가구가 주도, 실질 순자산 증가율은 상위 1% 계층 +25% 이상 대 중간 40% 계층 +10% 미만 [lse]"
+      ] },
+      { "head": "심리 : 휘발유·관세가 체감 물가 악화, 주가와 괴리", "details": [
+        "미시간대 5월 속보치 48.2로 두 달 연속 사상 최저 : 응답자 약 1/3이 휘발유 가격, 응답자의 약 30%가 관세를 자발적으로 언급 [upi]"
+      ] },
+      { "head": "물가·통화정책 : 관세 전가는 마무리 국면, 에너지發 물가에 연준은 인상 전환", "details": [
+        "관세는 '26.2월까지 근원 재화 PCE 물가 수준을 3.1%(근원 PCE 는 0.8%) 끌어올림 : 전가는 사실상 완료 [fedsTariff]",
+        "기준금리 수준 9월 4.00%, 12월 4.25%(상단)로 두 차례 인상 : 30년 모기지 금리 7.15%(12/17, 1년 전 6.21%) [fomcSep][fomcDec][freddie]"
+      ] },
+      { "head": "고용 : 채용도 해고도 적은 정체(월 고용 증가 약 8만 명), 순이민 감소로 필요 일자리 수도 축소 [waller][barr]", "details": [] }
+    ],
+    "items": [
+      { "head": "에너지·항공 : 유가(소비환경 시트 요인 참고), 자동차 : 높은 연료비·금리로 판매 둔화 [beigeNov]", "details": [] },
+      { "head": "정보처리 기기 {pce:DIPERC} : 메모리 부족發 가격 상승", "details": [
+        "IDC : AI 데이터센터 수요가 D램·낸드를 흡수, '26년 PC 평균 판매가 +17% 전망 [idc]"
+      ] },
+      { "head": "건강·퍼스널케어점 판매 감소 : 약국 폐점 여파", "details": [
+        "'25년 약국 약 2,000곳 순감(라이트에이드 약 1,250, 월그린 약 500, CVS 270) : 건강·미용 구매처가 대형마트·온라인·식료품점·달러스토어로 이동(Kantar) [modernretail]"
+      ] },
+      { "head": "외부 통계와 맞지 않는 품목 : 레저용 보트 {g:DBOARC}, 복권 {g:DLOTRC}", "details": [
+        "NMMA 신규 동력보트 소매 판매 대수 △8.8%('26.2월까지 12개월) [nmma], 복권협회 FY26('25.7~'26.6) 판매 +2.8%(파워볼 +80.5%, 즉석복권 △0.9%) [naspl]",
+        "BEA 월간 잠정치의 추후 수정 가능성 : 두 품목은 방향 참고에 그칠 것"
+      ] }
+    ],
+    "food": [
+      { "head": "내식 : 판매 수량 감소를 가격이 메우는 구조", "details": [
+        "식료품 판매 수량 6월 △1.8%(전년 6월 +0.1%), 2월 이후 대부분 달 약 △2% [bain]",
+        "Circana : 연초 이후 금액 +2.2%, 물량은 사실상 정체, PB의 식음료 물량 점유율 약 24% [fnCircana]",
+        "지출을 줄이는 가구의 56%는 저가 브랜드로 교체, 49%는 구매 품목 수 축소 [bain]"
+      ] },
+      { "head": "SNAP 축소 : 저소득층 식료품 구매력 감소", "details": [
+        "근로 요건 강화 3/1 시행, 약 160만 가구 신규 영향 : 식료품 매출 중 SNAP 비중 약 12% [cornell]",
+        "'26년 SNAP 급여 전년 대비 100억 달러 감소 추정, 수급 가구 3월 약 △10% → 5월 약 △14%(Circana) [fnSnap]"
+      ] },
+      { "head": "채널 이동 : 슈퍼마켓에서 대형마트·할인점·창고형으로(식료품점 소매판매가 PCE 보다 약한 이유)", "details": [
+        "주 구매처 응답 비율 : 대형 종합소매점 37%, 슈퍼마켓 36%(FMI) [fnSnap]",
+        "크로거·앨버트슨스·어홀드 델헤이즈 동일점포 매출 둔화, 앨버트슨스는 감소 전환 [grocerydive]"
+      ] },
+      { "head": "식품 가격 : 품목별 공급 요인", "details": [
+        "USDA '26년 가격 상승률 전망 : 쇠고기 +9.0%(연방 검사 쇠고기 생산 감소), 달걀 △29.5%(조류인플루엔자 회복), 유제품 △0.1%(젖소 증가), 신선 채소 +6.5%, 설탕·과자 +6.5% [ers]",
+        "토마토·상추 : 멕시코산 토마토 반덤핑 관세율 17%로 수입량 13% 감소, 연초 플로리다 한파, 연료·냉장 운송비 상승 [fortuneVeg]",
+        "커피 : 원두 선물 하락에도 분쇄 커피 소매가는 4월 파운드당 9.72달러로 최고치 — 고가 선도계약분과 관세기 인상분 유지 [stonex]"
+      ] },
+      { "head": "외식 : 패스트푸드는 객수 감소를 객단가로 상쇄, 풀서비스는 가성비 캐주얼다이닝 선전", "details": [
+        "맥도날드 3분기 美 동일점포 매출 △0.2%(전년 +2.4%) : 객수 감소를 객단가 상승이 대부분 상쇄 [mcd]",
+        "칠리스 7~9월 동일점포 매출 +10.1%(가격 +3.7%, 객수 +6.4%) [brinker]",
+        "저소득 가구가 패스트푸드 지출의 최대 비중 : 이들의 지출 축소가 직접 타격 [bofaDining]",
+        "10월 운영자의 45%가 객수 감소 응답(증가 응답 40%)으로 21개월 중 20번째 순감소 : 11월 외식 매출 증가율은 +7.8%(실질 +3.8%)로 가속 [nraTraffic][nra]"
+      ] },
+      { "head": "주점·주류 : 월드컵 효과, 음주 인구 감소 추세는 그대로", "details": [
+        "대회 첫 4주 업소 맥주 판매 : 개최 도시 +14%, 전국 +4%(맥주협회) [espnBeer]",
+        "음주 성인 비율 54%로 '25년 최저치와 동일('23년 62%) [gallup] : 주점 반등은 행사·지출 요인(본 분석의 해석)"
+      ] }
+    ],
+    "beauty": [
+      { "head": "미용 서비스 : 방문은 줄고 단가가 오르는 구조, 성장은 메디스파", "details": [
+        "미용실 1만여 곳 : 상반기 매출 +1.50%, 평균 시술 단가 +3.04%, 방문 고객 수 감소 [pba]",
+        "메디스파 : 상반기 매장 중위 매출 +19.2%, 신규 고객 +1.2% — 기존 고객의 방문 빈도·지출·멤버십이 견인 [amspa]",
+        "메디스파 약 2.2만 곳, 매장당 평균 매출 100만 달러 이상, 남성 고객 비중 확대 [amspa2]",
+        "유의 : 업계 표본(기존 미용실)의 매출 증가율은 BEA 미용실·이발소({g:DBBBRC})보다 크게 낮음 — BEA 잠정치 수정 가능성"
+      ] },
+      { "head": "미용 제품 : 프레스티지·매스 동반 성장, 스킨케어·헤어는 물량, 향수는 가격", "details": [
+        "Circana 1~9월 : 프레스티지 255억 달러(+5%), 매스 574억 달러(+7%) — 프레스티지 스킨케어 +7%, 헤어 +7%, 향수 +5%, 메이크업 +3% [mmr]",
+        "상반기 프레스티지 향수는 가격 +5%·수량 정체, 스킨케어는 수량 두 자릿수 증가 [retaildiveBeauty]",
+        "K뷰티 : 상반기 韓 화장품 對美 수출 14.5억 달러(+41.5%), 관세율 15%에도 증가 [kbeauty]",
+        "채널 : 틱톡숍 건강·뷰티 판매 44억 달러 돌파(+84%), 美 가구의 약 10%가 이용 [niq] / 얼타뷰티 8~10월 매출 +7.8%(거래 건수 +4.0%) [ulta]",
+        "원가 : 이란 분쟁 후 폴리프로필렌 가격 +48%, 실리콘 가격 10~30% 인상 [cbs], 화장품 관세의 이론적 가격 인상 효과 +1.82% [fedsTariff]"
+      ] },
+      { "head": "의류 : 관세 전가로 가격 상승, 환급·임금이 수요 지지", "details": [
+        "의류·신발 물가 상승률 +0.3%('25.12) → +3.5%('26.7) [mpls] : 관세의 이론적 가격 인상 효과 여성 의류 +5.27%, 남성 +6.14%, 신발 +5.94% [fedsTariff]",
+        "4월 의류 매장 매출 증가율 +9.75% : NRF 는 고용 안정, 임금 상승, 세금 환급을 배경으로 지목 [juststyle]",
+        "2/20 대법원 IEEPA 관세 무효 판결·환급 명령 [aafa]"
+      ] },
+      { "head": "보석 : 금값 상승으로 금액은 유지, 물량은 감소", "details": [
+        "3분기 美 금 장신구 수요 21.0톤(△18%), 금액은 약 30억 달러 유지 : 가볍고 낮은 캐럿 제품으로 이동 [wgc]",
+        "시그넷 8~10월 동일점포 매출 △2.2%, 평균 판매단가 약 +4% [signet]",
+        "보석 물가의 초과 상승 폭 12.97%p 대 관세의 이론적 가격 인상 효과 +4.28% : 대부분 관세 외 요인 [fedsTariff]"
+      ] },
+      { "head": "누가 : 10대와 고소득층", "details": [
+        "파이퍼샌들러 가을 조사(10대 약 9,000명) : 10대 지출 +6%, 고소득층 10대 +11%, 여학생 뷰티 지출 +7%(지갑 점유율 23%로 최고), 헤어케어 +10% [piper]"
+      ] }
+    ],
+    "leisure": [
+      { "head": "스포츠 관람 : 월드컵(6/11~7/19, 美·캐나다·멕시코)", "details": [
+        "입장권·호스피탈리티 수입 50억 달러 상회 전망, 104경기 중 89%가 좌석 점유율 99% 이상 [globaldata]",
+        "개최 도시 카드 지출 대회 기간 약 +5%, 외지인 지출 +17% 이상 : 美 전체 소비 효과는 제한적 [bofaWC]",
+        "MLB 관중 7,175만 명(+0.5%) : 기존 리그는 증가 요인 아님 [fos] / 개막 전인 상반기 급증을 설명하는 자료는 찾지 못함"
+      ] },
+      { "head": "영화·공연 : 박스오피스 회복과 스타디움 투어", "details": [
+        "북미 박스오피스 12/6 누계 93.4억 달러(+17.1%) [boxoffice]",
+        "라이브네이션 3분기 매출 101억 달러(+19%), 북미 관객 +13% : 증가분의 90%가 스타디움·야외공연장 [livenation]",
+        "북미 상위 100개 투어 매출 65.4억 달러(+13.3%), 평균 티켓 136.65달러로 최고 [pollstar]"
+      ] },
+      { "head": "스트리밍 : 연쇄 요금 인상", "details": [
+        "'26년 인상 : 파라마운트+(1월), 넷플릭스(3월, 14개월 내 두 번째), 프라임비디오 광고 제거 요금(4월), 피콕(8월), 애플TV(8월) — 1년간 스트리밍 요금 상승률 +11.8% [fortuneStream]"
+      ] },
+      { "head": "완구·게임 : 수집품·트레이딩카드, 12세 이상이 성장 주도", "details": [
+        "Circana 1~9월 완구 금액 +20%, 수량 +18% : 수집품 +56%, 스포츠 카드 포함 품목 +75%, 트레이딩카드 포함 게임·퍼즐 +45% [toy]"
+      ] },
+      { "head": "여행 : 호텔은 하반기 가속, 해외여행·외국인 입국은 약세", "details": [
+        "CoStar '26년 호텔 객실당 매출 전망 +5.9%로 상향(9월 +11%, 10월 +9.1%) : AI 관련 기업 투자, 주가 상승에 힘입은 고소득층 여행, 단체 수요 [hoteldive]",
+        "항공유 갤런당 약 2.30달러 → 최고 4.88달러, 6월 항공료 상승률 +26.5% [swapa]",
+        "2분기 외국인 항공 입국 1,030만 명(△6.1%), 미국인 항공 출국 2,070만 명(△2.0%) [ntto]",
+        "연말 여행 계획 응답 비율 47%(전년 대비 △7%p), 최장 여행 예산 2,792달러(+5%) : 가는 사람은 줄고 쓰는 금액은 증가 [deloitte]"
+      ] },
+      { "head": "회원제 시설·도박 : 회원 수보다 단가, 스포츠 베팅은 예측시장으로 이동", "details": [
+        "플래닛피트니스 3분기 동일점포 매출 +1.5% [plnt], 라이프타임 회원 +2.2%·회원당 매출 +12.0% [lifetime]",
+        "월드컵 기간 합법 스포츠 베팅 거래액의 27%가 예측시장(연초 9%) [fortunePred]"
+      ] }
+    ],
+    "demo": [
+      { "head": "소득별 : 카드 지출은 하반기 저소득층이 선두로 역전, 물가를 빼면 저소득층이 가장 약함", "details": [
+        "가구당 카드 지출 증가율('25.12월 → '26.11월, YoY) : 저소득 +0.4% → +5.9%, 고소득 +2.4% → +4.6%(중간 +5.0%) [bofaJan][bofaDec]",
+        "배경은 세후 임금 : 11월 증가율 저소득 +4.8%, 중간 +3.8%, 고소득 +3.4% [bofaDec]",
+        "Numerator(10월) : '21년 대비 가구당 실질 지출 저소득(6만 달러 미만) △4.4%, 중간 +3.0%, 고소득(12.5만 달러 이상) +4.6% [numerator]",
+        "관세 대상 품목은 가격 상승 폭의 약 3배만큼 지출 감소, 저소득 가구 부담이 상대적으로 큼 [feds035]"
+      ] },
+      { "head": "고소득·고령층 : 금융자산을 헐어 소비", "details": [
+        "지출 대비 투자자산 인출 비중 약 7%('19년의 약 두 배) : 65세 이상 소득 상위 10% 계층은 8.0% → 14.9%, 25~44세 소득 하위 50% 계층은 0.8% → 1.9%('19 → '25) [jpmci]",
+        "전체 소비 중 소득 상위 10% 계층의 비중 : 무디스 추정 45.5%('26.1분기) [zandi] 대 연준 SCF 기준 28% [fedsSCF] — 추정 방식에 따라 큰 차이",
+        "연소득 20만 달러 초과 가구만 9월 연말 항공권 예약(+29%)·지출(+38%) 확대 [visa]"
+      ] },
+      { "head": "세대 : 젊은 층 지출 증가율이 고령층을 상회", "details": [
+        "젊은 세대 : 임금보다 낮은 임대료 상승과 세금 환급이 지지, 휘발유 가격이 위험 요인 [bofaGen] / 고령 세대는 지난 1년 지출 증가율 열위 [bofaOld]"
+      ] },
+      { "head": "히스패닉 : 이민 단속의 지역 소비 영향", "details": [
+        "단속이 집중된 86개 도시의 고용이 예상보다 0.73% 낮음 [brookings]",
+        "LA 단속 지점 반경 0.25마일 유동인구 1주차 △1.91%, 2주차 △3.23% [ucla] : 전국 패널의 히스패닉 소매지출 증가율은 확대(위 5)여서 영향은 지역 단위로 해석"
+      ] }
+    ]
+  }
+}

@@ -221,7 +221,7 @@ export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mod
       ? (data.monthlyViews ?? [])
       : mode === "quarterly"
         ? (data.quarterlyViews ?? [])
-        : [];
+        : (data.weeklyViews ?? []);
   const pickedView = periodViews.find((item) => item.key === picked[mode]);
   const view = pickedView?.view ?? data[mode];
   const activeKey = pickedView?.key ?? periodViews.at(-1)?.key ?? null;
@@ -279,13 +279,24 @@ export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mod
                 >
                   <span aria-hidden>⎙</span> 인쇄
                 </button>
+                {/* 주간 보고서 한 장(워드) — 주간 모니터링 탭의 "워드 파일로 내려받기"와 같은 방식. 양식은 documents/consumption-report-template.docx */}
+                {mode === "weekly" ? (
+                  <a
+                    href={`/api/consumption/docx${activeKey ? `?week=${activeKey}` : ""}`}
+                    download
+                    className="cb-print"
+                    title="주간 소비동향 보고서 1장을 워드 파일로 내려받습니다(요약 · 그래프 8개)"
+                  >
+                    <span aria-hidden>⬇</span> 워드 파일로 내려받기 (보고서 1장)
+                  </a>
+                ) : null}
               </div>
             </header>
 
             <div className="cb-picker-row mt-3 flex flex-wrap items-center gap-3">
               {!raw && periodViews.length > 1 && activeKey ? (
                 <PeriodPicker
-                  label={mode === "monthly" ? "월 선택" : "분기 선택"}
+                  label={mode === "monthly" ? "월 선택" : mode === "quarterly" ? "분기 선택" : "주 선택"}
                   items={periodViews}
                   activeKey={activeKey}
                   onPick={(key) =>
