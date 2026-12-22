@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { getConsumptionBrief } from "@/lib/consumption-brief";
+import type { ConsumptionBrief } from "@/lib/consumption-brief-types";
 import { buildConsumptionReport } from "@/lib/docx-consumption";
 
 /**
@@ -16,11 +17,29 @@ export const maxDuration = 300;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+/**
+ * 화면이 쓰는 /api/consumption/brief 응답을 그대로 받아 쓴다 — 배포 서버에서는 CDN 에 30분 저장돼 있어 바로 온다.
+ * 이 함수에서 자료를 처음부터 다시 모으면 40초 넘게 걸려 배포 서버의 시간 제한에 걸린다(2026-12-23 내려받기 실패).
+ * 그 응답을 못 받았을 때만 직접 만든다.
+ */
+async function loadBrief(request: NextRequest): Promise<ConsumptionBrief> {
+  try {
+    const response = await fetch(new URL("/api/consumption/brief", request.nextUrl.origin), { signal: AbortSignal.timeout(240_000) });
+    if (response.ok) {
+      const brief = (await response.json()) as ConsumptionBrief;
+      if (brief.report) return brief;
+    }
+  } catch (error) {
+    console.warn("[consumption/docx] 브리핑 응답 재사용 실패 — 직접 만듭니다:", error instanceof Error ? error.message : error);
+  }
+  return getConsumptionBrief();
+}
+
 export async function GET(request: NextRequest) {
   let bytes: Uint8Array;
   let today: string;
   try {
-    const brief = await getConsumptionBrief();
+    const brief = await loadBrief(request);
     const week = request.nextUrl.searchParams.get("week");
     const report = (week ? brief.reports?.[week] : null) ?? brief.report;
     if (!report) {
