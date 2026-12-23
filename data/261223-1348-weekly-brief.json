@@ -1,0 +1,183 @@
+{
+  "weekStart": "2026-12-16",
+  "weekEnd": "2026-12-23",
+  "generatedAt": "2026-12-23T13:48:22+09:00",
+  "model": "claude-code",
+  "issue": {
+    "headline": "美 의회의 對中 첨단 칩 수출통제 법안 가결과 S&P의 엔비디아 신용등급 강등(22일)에 AI 반도체 규제 우려 확산, 美의 이란산 석유 추가 제재로 원유 공급 불안 지속",
+    "points": [
+      "美 상원에 이어 하원도 21일 對中 첨단 반도체 수출통제 법안 가결, S&P는 22일 수출규정 위반 조사와 경영진 감독 부실을 이유로 엔비디아 등급을 한 단계 낮추고 전망도 '부정적'으로 부여",
+      "美 정부의 이란산 석유 거래 추가 제재에 이어 후티가 사우디 에너지시설 공격 주장, 트럼프 대통령은 22일 이스라엘 총리 회담 後 對이란 즉각적 군사행동 계획은 없다면서도 항복 압박 유지"
+    ]
+  },
+  "outlook": "시장은 美 11월 PCE 물가(23일 현지)와 對中 반도체 수출통제 법안 향방에 주목",
+  "reaction": {
+    "headline": "원유 공급 불안에 유가·美 금리 상승, 반도체 규제 우려에 韓美 증시 등락",
+    "items": [
+      {
+        "category": "원자재",
+        "text": "{{WTI}}는 美의 이란산 석유 추가 제재와 후티의 사우디 에너지시설 공격 주장에 {{상승세 지속}}, 다만 트럼프 대통령의 對이란 군사행동 부인(22일)으로 오름폭 일부 반납"
+      },
+      {
+        "category": "금리",
+        "text": "{{美}}는 유가 급등發 인플레이션 경계와 연준 인사의 추가 기준금리 인상 시사, AI 기업 대규모 채권 발행 부담에 {{상승}}, {{韓}}도 美 금리에 연동하며 {{오름세}}"
+      },
+      {
+        "category": "주가",
+        "text": "{{S&P500}}은 AI 투자심리 개선으로 나흘 연속 오른 後 엔비디아 등급 강등에 {{상승폭 일부 반납}}, {{KOSPI}}는 對中 반도체 수출통제 여파로 급락(22일) 後 {{반등}}; 외국인, 22일 KOSPI서 1.1조원 순매도(13거래일 연속) 後 23일 오전 순매수 전환"
+      },
+      {
+        "category": "외환",
+        "text": "{{원달러}}는 AI 투자심리 회복發 위험선호에 {{하락}} 後 외국인 주식 매도(22일)로 낙폭 축소, {{엔달러}}는 일본은행 기준금리 인상(18일)에도 총재의 신중한 발언에 {{보합권}}"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "[12.19] 미국의 수출통제 대상 확대, 미국이 이란산 석유 거래 관련 추가 제재 등",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37816&mn=001002",
+      "date": "2026-12-19"
+    },
+    {
+      "title": "[12.22] 미국 하원이 첨단 반도체 수출통제 법안 가결. 중국은 반발 속 대미 갈륨 수출 재개",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37821&mn=001002",
+      "date": "2026-12-22"
+    },
+    {
+      "title": "[12.23] S&P, 엔비디아 신용등급 강등. 미국 12월 컨퍼런스보드 소비자신뢰는 큰 폭 하락",
+      "publisher": "국제금융센터",
+      "url": "https://www.kcif.or.kr/annual/reportView?rpt_no=37824&mn=001002",
+      "date": "2026-12-23"
+    },
+    {
+      "title": "Nvidia credit rating cut by S&P on potential export violations and lack of executive oversight",
+      "publisher": "CNBC",
+      "url": "https://www.cnbc.com/2026/12/22/nvidia-nvda-downgrade.html",
+      "date": "2026-12-22"
+    },
+    {
+      "title": "Oil prices: Brent and WTI in focus amid spike in Iran tanker attacks",
+      "publisher": "CNBC",
+      "url": "https://www.cnbc.com/2026/12/18/oil-prices-brent-wti-crude-iran-war.html",
+      "date": "2026-12-18"
+    },
+    {
+      "title": "Oil Prices Dip After Trump Says No Plan to Attack Iran, Day After Hormuz Tanker Strikes",
+      "publisher": "political.org",
+      "url": "https://political.org/2026/12/22/oil-prices-dip-after-trump-says-no-plan-to-attack-iran-day-after-hormuz-tanker-strikes/",
+      "date": "2026-12-22"
+    },
+    {
+      "title": "[마감시황]코스피, 외국인 1조1319억원 순매도에 2.21% 하락 마감",
+      "publisher": "서울신문",
+      "url": "https://www.seoul.co.kr/news/economy/securities/2026/12/22/20261222500197",
+      "date": "2026-12-22"
+    },
+    {
+      "title": "美 반도체 악재에도 코스피 급반등…외국인도 돌아왔다[fn오전시황]",
+      "publisher": "파이낸셜뉴스",
+      "url": "https://www.fnnews.com/news/202612230939552325",
+      "date": "2026-12-23"
+    }
+  ],
+  "indicators": [
+    {
+      "id": "sp500",
+      "label": "S&P 500",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 7318.07,
+        "time": "2026-12-22T21:36:55.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 6974.08
+      }
+    },
+    {
+      "id": "ust10",
+      "label": "美 10년물",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 5.026,
+        "time": "2026-12-23T04:42:11.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 4.895
+      }
+    },
+    {
+      "id": "kospi",
+      "label": "KOSPI",
+      "unit": "",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 5210.79,
+        "time": "2026-12-23T04:44:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 5039.69
+      }
+    },
+    {
+      "id": "ktb3",
+      "label": "국고채 3년",
+      "unit": "%",
+      "digits": 2,
+      "changeStyle": "bp",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 3.482,
+        "time": "2026-12-23T04:42:33.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 3.475
+      }
+    },
+    {
+      "id": "usdkrw",
+      "label": "원/달러",
+      "unit": "원",
+      "digits": 1,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 1337.2,
+        "time": "2026-12-23T04:44:00.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 1355
+      }
+    },
+    {
+      "id": "wti",
+      "label": "WTI",
+      "unit": "$",
+      "digits": 2,
+      "changeStyle": "pct",
+      "latest": {
+        "date": "2026-12-23",
+        "value": 83.85,
+        "time": "2026-12-23T04:34:38.000Z"
+      },
+      "weekAgo": {
+        "date": "2026-12-16",
+        "value": 77.94
+      }
+    }
+  ]
+}

@@ -13,8 +13,8 @@ import { spreadLabels as spread } from "./lib/docx-chart.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const TEMPLATE = path.join(ROOT, "documents", "[미경연] '23.3Q 소비동향 정기 모니터링_20231218_F.docx");
-const OUT = args.includes("--out") ? path.resolve(args[args.indexOf("--out") + 1]) : path.join(ROOT, "documents", "[미경연] '26.3Q 소비동향 정기 모니터링_20261222.docx");
-const DATE_TEXT = "2026. 12. 22. (화)";
+const OUT = args.includes("--out") ? path.resolve(args[args.indexOf("--out") + 1]) : path.join(ROOT, "documents", "[미경연] '26.3Q 소비동향 정기 모니터링_20261223.docx");
+const DATE_TEXT = "2026. 12. 23. (수)";
 
 // ───────────────────────── 1. 수치 ─────────────────────────
 const M = loadMonitor(ROOT);
@@ -136,7 +136,7 @@ const realIncYoY = (q) => (q <= "2019Q4" ? oldInc.get(q) : growth(M.hhReal.get(`
 const b = F.band, f = F.food;
 const TEXT = {
   2: DATE_TEXT,
-  5: `실질소득 감소 및 실질소비 정체 下, 이자부담 가중으로 소비여력 축소`,
+  5: `실질소득 감소·실질소비 정체 下, 이자부담 가중으로 소비여력 축소`,
   6: `{{(구매력 약화)}} 3Q 실질소득 ${ql(F.incRWorstSince)} 이후 최대폭 감소, 실질소비도 정체`,
   7: `3Q 명목소득은 근로소득((${pc(F.wage)})) 증가에도 이전소득((${pc(F.transfer)}, 전년 ${pc(F.transferPrev)}의 역기저)) 감소로 2Q ${pc(F.incN1)}[[fn]]에서 ${pc(F.incN)}로 둔화, 물가 반영한 실질소득은 ${pc(F.incR)}`,
   8: `가계 소비는 명목 ${pc(F.conN)} 늘었으나 물가((3Q ${pc(F.cpi)})) 감안한 실질소비는 1Q ${pc(F.conR2)}, 2Q ${pc(F.conR1)}에 이어 3Q ${pc(F.conR)}로 정체, 여행 제외 실질소비도 ${pc(F.conX)}`,
@@ -187,6 +187,8 @@ const BOX = [
   `{{(식생활)}} 내식 전환에 대응한 원물·신선·온라인 강화, 간편식 부진 원인 점검 필요`,
   `{{(극장)}} 月별 편차((8월 ${pc(F.cineAug)} vs. 11월 ${pc(F.cineNov)})) 확대, 비수기 콘텐츠 확보 필요`,
   `{{(뷰티/패션)}} 방한외국인((3Q ${pc(F.inG)})) 및 30대 이하 고소득층 중심의 선별 대응 필요`,
+  // '27년 전망 : 한국은행 경제전망(2026.11.26)·KDI 경제전망(2026.11.18)의 민간소비(실질) 전망치
+  `{{('27년 전망)}} 민간소비 '26년 +1.8% → '27년 +2.4%((한은·KDI))로 회복 전망 : 반도체 호황發 소득 개선·재정 확대, 증시 등 금융시장 변동성은 하방 리스크`,
 ];
 const CAPTIONS = {
   13: { "0,0": `실질소득, ${ql(F.incRWorstSince)} 이후 가장 큰 폭 감소`, "0,1": `실질소비 2분기 연속 0%대 정체`, "2,0": `필수 지출은 실질 증가, 선택 지출은 감소`, "2,1": `적자가구의 적자액 확대되며 소비여력 하락`, "4,0": `자료 : 국가데이터처(舊 통계청), 가계동향조사(비농림어가 기준)` },
@@ -252,5 +254,5 @@ if (args.includes("--text")) {
 }
 
 // ───────────────────────── 4. 워드 파일 ─────────────────────────
-buildMonitorDocx({ template: TEMPLATE, out: OUT, title: `’${Q.slice(2, 4)}.${Q.slice(5)}Q 소비동향 정기 모니터링`, text: TEXT, captions: CAPTIONS, box: BOX, charts: CHARTS });
+buildMonitorDocx({ template: TEMPLATE, out: OUT, title: `’${Q.slice(2, 4)}.${Q.slice(5)}Q 소비동향 정기 모니터링`, text: TEXT, captions: CAPTIONS, box: BOX, charts: CHARTS, font: "CJ ONLYONE 300", boxGrowPt: 46 });
 console.log(`${path.relative(ROOT, OUT)} · 그래프 ${Object.keys(CHARTS).length}개 · 문단 ${Object.keys(TEXT).length}개`);

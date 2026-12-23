@@ -75,8 +75,9 @@ function tableText(tbl, edits) {
 function boxText(xml, lines) {
   return xml.replace(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g, (_, inner) => {
     const ps = childrenOf(inner, ["w:p"]);
-    if (ps.length !== lines.length) throw new Error(`글상자 문단 수가 다르다: ${ps.length} ≠ ${lines.length}`);
-    return `<w:txbxContent>${ps.map((p, i) => retext(p.xml, lines[i])).join("")}</w:txbxContent>`;
+    // 양식보다 줄이 많으면 마지막 문단(작은 항목) 모양을 베껴 늘린다
+    if (ps.length > lines.length) throw new Error(`글상자 문단 수가 다르다: ${ps.length} > ${lines.length}`);
+    return `<w:txbxContent>${lines.map((t, i) => retext((ps[i] ?? ps.at(-1)).xml, t)).join("")}</w:txbxContent>`;
   });
 }
 const dropRuns = (xml, pattern) => { const hit = xml.search(pattern); if (hit < 0) throw new Error("지울 도형을 못 찾았다: " + pattern); const start = xml.lastIndexOf("<w:r>", hit) > xml.lastIndexOf("<w:r ", hit) ? xml.lastIndexOf("<w:r>", hit) : xml.lastIndexOf("<w:r ", hit); return xml.slice(0, start) + xml.slice(elementEnd(xml, start, "w:r")); };
@@ -87,6 +88,7 @@ const dropRuns = (xml, pattern) => { const hit = xml.search(pattern); if (hit < 
  *   box: string[], charts: Record<number,object>, ticketBox?: string }} o
  *   text: 본문 요소 순번 → 글 · captions: 표 순번 → "행,칸" → 글 · box: 맺음 상자의 문단들 · charts: 그래프 번호(1~23) → docx-chart 의 spec
  *   keepColor: 글자색을 틀 그대로 두는 순번(파란 큰 제목) · ticketBox: 3쪽 오른쪽 아래 두 그래프 위의 머리글
+ *   insert: 끼워 넣을 것들 — { after: 순번, like: 본뜰 문단 순번, text, pageBreak? } 또는 { after, table: 본뜰 표 순번, captions, charts: [새 그래프 번호…] }
  */
 export function buildMonitorDocx(o) {
   const zip = unzipSync(readFileSync(o.template));
@@ -106,12 +108,48 @@ export function buildMonitorDocx(o) {
   out[43] = dropRuns(out[43], /<wp:docPr id="1003047281" name="[^"]*"/);  // 손으로 그린 빨간 화살표
   if (o.ticketBox) out[34] = out[34].replace(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g, (_, inner) => `<w:txbxContent>${childrenOf(inner, ["w:p"]).map((p) => retext(p.xml, o.ticketBox)).join("")}</w:txbxContent>`);
   out[52] = boxText(out[52], o.box);
+  // 맺음 상자는 높이가 고정이라 줄을 늘리면 잘린다 — o.boxGrowPt 만큼 상자(그림·대체 그림 모두)를 키운다
+  if (o.boxGrowPt) {
+    const m = [...out[52].matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].sort((x, y) => y[2] - x[2])[0];
+    if (!m) throw new Error("맺음 상자 크기를 못 찾았다");
+    const [cx, cy] = [m[1], +m[2]], grown = cy + Math.round(o.boxGrowPt * 12700), pt = (v) => (v / 12700).toFixed(2).replace(/\.?0+$/, "");
+    const before = out[52];
+    let vml = 0; // 대체 그림(VML)의 높이는 pt 로 반올림되어 있어 가까운 값을 찾는다
+    out[52] = out[52].split(`cx="${cx}" cy="${cy}"`).join(`cx="${cx}" cy="${grown}"`).replace(/height:([\d.]+)pt/g, (all, h) => (Math.abs(+h - cy / 12700) < 0.05 ? (vml++, `height:${pt(grown)}pt`) : all));
+    if (out[52] === before || !vml) throw new Error("맺음 상자 높이를 바꾸지 못했다: " + pt(cy));
+  }
   for (const i of [25, 35, 45]) out[i] = out[i].replace("<w:pPr>", "<w:pPr><w:pageBreakBefore/>");  // 품목마다 새 쪽에서 시작
   out[44] = "";
+  // 끼워 넣기 — 틀에 없는 문단·그래프 표를 틀의 요소를 본떠 만든다(순번은 틀 기준). 같은 자리에 여럿이면 적은 순서대로 놓인다
+  const newCharts = [];
+  let docPrSeq = 0;
+  const fresh = (xml) => xml.replace(/ w14:(paraId|textId)="[^"]*"/g, "").replace(/<w:pageBreakBefore\/>/g, "");
+  const added = {};
+  for (const ins of o.insert ?? []) {
+    let xml;
+    if (ins.table !== undefined) {
+      xml = tableText(fresh(kids[ins.table].xml), ins.captions);
+      let k = 0;
+      xml = xml.replace(/(<c:chart [^>]*r:id=")rId\d+(")/g, (_, a, b) => { const n = ins.charts[k++]; if (!n) throw new Error("끼워 넣는 표의 그래프 번호가 모자란다"); newCharts.push(n); return `${a}rIdChart${n}${b}`; });
+      if (k !== ins.charts.length) throw new Error(`끼워 넣는 표의 그래프 수가 다르다: ${k} ≠ ${ins.charts.length}`);
+      xml = xml.replace(/<wp:docPr id="\d+"/g, () => `<wp:docPr id="${990000 + docPrSeq++}"`);
+    } else {
+      xml = retext(fresh(kids[ins.like].xml), ins.text);
+      if (ins.pageBreak) xml = xml.replace("<w:pPr>", "<w:pPr><w:pageBreakBefore/>");
+    }
+    added[ins.after] = (added[ins.after] ?? "") + xml;
+  }
+  for (const [i, xml] of Object.entries(added)) out[i] += xml;
   zip["word/document.xml"] = strToU8(docXml.slice(0, bodyStart) + out.join("") + docXml.slice(bodyEnd));
+  // 꼬리말의 전체 쪽수("n/5")는 양식에 글자로 박혀 있다 — 쪽을 끼워 넣었으면 고친다
+  if (o.bodyPages) { const f = get("word/footer1.xml"); if (!f.includes("<w:t>/5</w:t>")) throw new Error("꼬리말 쪽수 자리를 찾지 못했다"); zip["word/footer1.xml"] = strToU8(f.replace("<w:t>/5</w:t>", `<w:t>/${o.bodyPages}</w:t>`)); }
 
   // 그래프: 차트 XML 과 자료 엑셀을 새로 쓰고, 옛 그래프에 딸린 도형·색·양식 부품은 뺀다
-  const rels = get("word/_rels/document.xml.rels");
+  let rels = get("word/_rels/document.xml.rels");
+  if (newCharts.length) {
+    rels = rels.replace("</Relationships>", newCharts.map((n) => `<Relationship Id="rIdChart${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="charts/chart${n}.xml"/>`).join("") + "</Relationships>");
+    zip["word/_rels/document.xml.rels"] = strToU8(rels);
+  }
   const order = [...docXml.matchAll(/<c:chart [^>]*r:id="(rId\d+)"/g)].map((m) => rels.match(new RegExp(`Id="${m[1]}"[^>]*Target="charts/chart(\\d+)\\.xml"|Target="charts/chart(\\d+)\\.xml"[^>]*Id="${m[1]}"`))).map((m) => Number(m[1] ?? m[2]));
   if (order.length !== 23 || order.some((n, i) => n !== i + 1)) throw new Error("틀 문서의 그래프 순서가 예상과 다르다: " + order.join(","));
   for (let n = 1; n <= 23; n++) if (!o.charts[n]) throw new Error(`그래프 ${n} 이 없다`);
@@ -126,7 +164,13 @@ export function buildMonitorDocx(o) {
   }
   let types = get("[Content_Types].xml").replace(/<Override PartName="\/word\/(charts\/(colors|style)\d+\.xml|drawings\/[^"]+|theme\/themeOverride\d+\.xml)"[^>]*\/>/g, "");
   if (!/Extension="xlsx"/.test(types)) types = types.replace(/(<Types[^>]*>)/, `$1<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>`);
+  for (const n of newCharts) if (!types.includes(`/word/charts/chart${n}.xml"`)) types = types.replace("</Types>", `<Override PartName="/word/charts/chart${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>`);
   zip["[Content_Types].xml"] = strToU8(types);
   const ordered = Object.fromEntries([["[Content_Types].xml", zip["[Content_Types].xml"]], ...Object.entries(zip).filter(([k]) => k !== "[Content_Types].xml")]);
+  // 글꼴 바꾸기(o.font) : 본문·머리말/꼬리말·각주·번호·스타일·그래프의 CJ ONLYONE NEW 계열을 한 글꼴로. 글꼴표(fontTable)는 그대로 둔다
+  if (o.font) for (const k of Object.keys(ordered)) {
+    if (!/^word\/(document|styles|numbering|footnotes|endnotes|header\d*|footer\d*|charts\/chart\d+|drawings\/drawing\d+)\.xml$/.test(k)) continue;
+    ordered[k] = strToU8(strFromU8(ordered[k]).replace(/CJ ONLYONE NEW (본문|제목|body|title) (Light|Regular|Medium|Bold)/g, o.font));
+  }
   writeFileSync(o.out, zipSync(ordered));
 }

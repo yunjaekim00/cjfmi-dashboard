@@ -15,8 +15,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const argOf = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const TEMPLATE = path.join(ROOT, "documents", "[미경연] '23.3Q 소비동향 정기 모니터링_20231218_F.docx");
-const OUT = argOf("--out") ? path.resolve(argOf("--out")) : path.join(ROOT, "documents", "[미경연] '26.3Q 美 소비동향 정기 모니터링_20261222.docx");
-const DATE_TEXT = "2026. 12. 22. (화)";
+const OUT = argOf("--out") ? path.resolve(argOf("--out")) : path.join(ROOT, "documents", "[미경연] '26.3Q 美 소비동향 정기 모니터링_20261223.docx");
+const DATE_TEXT = "2026. 12. 23. (수)";
 
 // ───────────────────────── 1. 수치 ─────────────────────────
 const U = await loadUsMonitor(ROOT, { beaCache: argOf("--bea-cache") });
@@ -76,6 +76,14 @@ const late = (id) => growth(fm(id, `${U.year - 1}-10`) + fm(id, `${U.year - 1}-1
 F.rs = Object.fromEntries(Object.entries(RS).map(([k, id]) => [k, { now: fg(id, Q), late: late(id) }]));
 must(F.rs.grocery.now < 2 && F.rs.dining.now > 4 && F.rs.online.now > 6 && Object.values(F.rs).every((x) => Number.isFinite(x.late)), "업태별 소매판매");
 
+// 가공·냉동식품 — 소비자물가(BLS) 품목. 판매 수량·기업 실적은 research_2026_monitor.json 에서 확인한 값
+F.cpiAwayPrev = cq("SEFV", QY);
+const PROC = [["냉동 조리식품", "SEFT02"], ["냉동 베이커리", "SS0206B"], ["스낵", "SEFT03"], ["냉동 과채", "SEFM02"], ["수프", "SEFT01"], ["시리얼", "SEFA02"], ["통조림 과채", "SEFM01"], ["냉동 수산물", "SS07021"]].map(([ko, c]) => ({ ko, now: cq(c), prev: cq(c, QY) }));
+const pr = Object.fromEntries(PROC.map((x) => [x.ko, x.now]));
+must(PROC.every((x) => Number.isFinite(x.now) && Number.isFinite(x.prev)), "가공·냉동식품 물가 자료");
+must(pr["냉동 조리식품"] < 0 && pr["냉동 베이커리"] < 0 && pr["냉동 수산물"] > 5 && pr["통조림 과채"] > 3 && pr["냉동 조리식품"] < F.cpiHome - 1.5 && F.cpiHome < F.cpiAway - 0.5 && F.cpiAway < F.cpiAwayPrev - 0.3, "냉동 조리식품 물가 하락 · 외식물가 둔화");
+const cpiLong = loadCpi(path.join(ROOT, "us_consumption", "cpi"), U.year - 2); // 지수 수준(4년 전 1월부터)
+
 // 여가/문화
 F.airN = gN(C.air, Q); F.airR = gR(C.air, Q); F.airCpi = cq("SETG01"); F.hotelN = gN(C.hotel, Q); F.hotelR = gR(C.hotel, Q);
 F.abroadN = gN(C.abroad, Q); F.abroadR = gR(C.abroad, Q); F.abroad24 = gN(C.abroad, "2024Q3");
@@ -125,53 +133,71 @@ const TEXT = {
   6: `{{(구매력 약화)}} 3Q 실질 가처분소득 ${pc(F.dpiR)}로 둔화, 실질소비는 ${pc(F.pceR)} 유지`,
   7: `3Q 명목 가처분소득은 ${pc(F.dpiN)}[[fn]]이나 물가((PCE ${pc(F.pceP)}, 전년 ${pc(F.pcePPrev)})) 상승으로 실질은 ${pc(F.dpiR)}, 임금((${pc(F.wage)}))·이전소득((${pc(F.transfer)}, 전년 ${pc(F.transferPrev)})) 증가세 둔화`,
   8: `소비는 명목 ${pc(F.pceN)}, 실질 ${pc(F.pceR)}로 소득 증가율 상회, 휘발유·에너지 지출은 명목 ${pc(F.gasN)}((실질 ${pc(F.gasR)}))로 가격 급등분이 명목소비 확대`,
-  9: `이란 충돌((2월 말)) 後 호르무즈 해협 사실상 봉쇄로 휘발유價((갤런당)) ${F.gasPrev.toFixed(1)} → ${F.gasNow.toFixed(1)}달러`,
+  9: `이란 충돌((2월 말)) 後 호르무즈 해협 봉쇄로 휘발유價((갤런당)) ${F.gasPrev.toFixed(1)} → ${F.gasNow.toFixed(1)}달러`,
   10: `{{(소비여력 축소)}} 저축률 ${F.save.toFixed(1)}%로 하락, 저소득층 소비 부진 심화`,
   11: `저축률은 ${ql(QY)} ${F.savePrev.toFixed(1)}% → ${ql(Q)} ${F.save.toFixed(1)}%, 세금 환급 확대((평균 +11.0%, IRS)) 효과는 일회성, 신용카드 90일 이상 연체 비중 ${F.cc.toFixed(1)}%((전년 ${F.ccPrev.toFixed(1)}%))`,
   12: `실질 소매지출((${EHI_LABEL}, 뉴욕 연준)) : 저소득층 ${pc(F.retail[0])} vs. 고소득층 ${pc(F.retail[2])}^^[별첨1]^^`,
   14: `주요 품목별 소비 변화`,
-  15: `{{[식생활]}} 내식은 물량 정체 속 가격이 지탱, 외식은 3Q 반등`,
-  16: `가정 내 식품 지출 ${pc(F.homeN)}((실질 ${pc(F.homeR)}))로 정체, 외식은 ${pc(F.awayN)}로 반등`,
-  17: `외식 지출은 1Q ${pc(F.awayN2)} → 2Q ${pc(F.awayN1)} → 3Q ${pc(F.awayN)}((실질 ${pc(F.awayR)}))로 증가폭 확대, 풀서비스 등 일반 식당((${pc(F.full)}))이 패스트푸드((${pc(F.fast)}))를 상회`,
-  18: `내식은 식료품 판매 수량 감소((6월 △1.8%, Bain·NIQ))를 가격이 메우는 구조, SNAP 근로요건 강화((3/1 시행))로 저소득층 식료품 구매력 약화`,
-  19: `식음료 소매 실질 지출((${EHI_LABEL})) : 저소득 ${pc(F.foodR[0])}, 중소득 ${pc(F.foodR[1])}, 고소득 ${pc(F.foodR[2])}로 전 계층 감소(뉴욕 연준)`,
-  20: `식품 물가는 품목별 차별화, 식료품점 부진 속 온라인·외식 채널 호조`,
-  21: `3Q 쇠고기((${pc(fc["쇠고기"])}))·수산물((${pc(fc["수산물"])}))·커피((${pc(fc["커피"])}))·신선과일((${pc(fc["신선과일"])})) 물가 상승, 달걀((${pc(fc["달걀"])}))·유제품((${pc(fc["유제품"])}))은 하락`,
-  22: `쇠고기는 생산 감소, 달걀은 조류인플루엔자 회복 영향(USDA)`,
-  23: `3Q 소매판매는 식료품점 ${pc(F.rs.grocery.now)}에 그친 반면 음식점·주점 ${pc(F.rs.dining.now)}, 무점포((온라인 등)) ${pc(F.rs.online.now)}, 10~11월도 ${pc(F.rs.grocery.late)}·${pc(F.rs.dining.late)}·${pc(F.rs.online.late)}`,
-  25: `{{[여가/문화]}} 항공료 급등으로 여행 실수요 정체, 관람·스트리밍은 급증`,
-  26: `{{(여행)}} 3Q 항공 운송 지출 ${pc(F.airN)}이나 실질은 ${pc(F.airR)}, 호텔은 ${pc(F.hotelN)}`,
-  27: `항공료((CPI ${pc(F.airCpi)})) 급등으로 지출액만 확대, 美 거주자의 해외여행 지출은 ${pc(F.abroadN)}((실질 ${pc(F.abroadR)}))로 '24.3Q ${pc(F.abroad24)}에서 둔화`,
-  28: `외국인의 美 국내 지출은 ${pc(F.forN)}((실질 ${pc(F.forR)}))로 ${F.forStreak}분기 연속 감소`,
-  29: `3Q 美 거주자의 해외여행 지출 ${eok(F.abroadAmt)}억달러((연율)), 외국인의 美 국내 지출 ${eok(F.forAmt)}억달러로 격차는 전년 동기 ${eok(F.gapPrev)}억 → ${eok(F.gapNow)}억달러로 확대`,
-  30: `{{(문화예술)}} 관람 입장료 지출 ${pc(F.adm)}로 급증 : 월드컵((6/11~7/19))·박스오피스 회복·대형 공연 영향`,
-  31: `3Q 영화관 ${pc(F.movie)}, 스포츠 관람 ${pc(F.sport)}, 공연 ${pc(F.live)}, 스트리밍은 연쇄 요금 인상으로 ${pc(F.stream)}((실질 ${pc(F.streamR)}))`,
-  32: `반면 유료 방송((케이블·위성))은 ${pc(F.cable)}로 감소 지속, 회원제 클럽·스포츠센터는 ${pc(F.club)}로 완만한 증가`,
-  33: `북미 박스오피스 12/6 누계 +17.1%, 라이브네이션 3Q 북미 관객 +13%`,
-  35: `{{[뷰티]}} 화장품 지출 증가폭 확대, 미용 서비스는 두 자릿수 증가로 반등`,
+  15: `{{[식생활]}} 외식은 임금 증가·물가 둔화로 반등, 내식은 물량 감소`,
+  16: `외식 ${pc(F.awayN)}로 반등 : 식료품에서 외식으로 지출 이동, 독립 식당이 주도`,
+  17: `외식 지출은 1Q ${pc(F.awayN2)} → 2Q ${pc(F.awayN1)} → 3Q ${pc(F.awayN)}((실질 ${pc(F.awayR)})), 세후 임금 증가와 외식물가 둔화((${pc(F.cpiAwayPrev)} → ${pc(F.cpiAway)}))로 식료품 지출이 외식으로 이동(BofA)`,
+  18: `독립·지역 식당((7월 카드 지출 약 +4%))이 성장 주도, 체인은 칠리스((동일점포 매출 +10.1%)) 등 가성비 캐주얼다이닝만 호조, 패스트푸드는 3Q 방문 △2.6%`,
+  19: `월드컵((6/11~7/19))은 주점에만 호재((조별리그 기간 매출 +8%, Square)), 11월 실질 외식 매출 +3.8%(NRA)로 증가세 지속`,
+  20: `내식 지출 ${pc(F.homeN)}((실질 ${pc(F.homeR)}))로 정체 : 판매 수량 감소를 가격이 메우는 구조`,
+  21: `식료품 수량은 7월 △0.9%·8월 △2.1%·9월 △0.1%(Circana), SNAP 수급 약 200만 가구 감소·휘발유價 급등((9월 4.33달러))으로 저소득층 구매력 약화`,
+  22: `실질 식음료 소매지출((${EHI_LABEL}, 뉴욕 연준)) : 저소득 ${pc(F.foodR[0])}, 중소득 ${pc(F.foodR[1])}, 고소득 ${pc(F.foodR[2])}`,
+  23: `물가는 쇠고기((${pc(fc["쇠고기"])}, 생산 감소))·수산물((${pc(fc["수산물"])}))·커피((${pc(fc["커피"])})) 상승, 달걀((${pc(fc["달걀"])}, 조류인플루엔자 회복)) 하락, 판매는 식료품점 ${pc(F.rs.grocery.now)} vs. 무점포((온라인 등)) ${pc(F.rs.online.now)}`,
+  25: `{{[여가/문화]}} 항공료 급등으로 여행 실수요 정체, 관람·스트리밍 급증`,
+  26: `{{(여행)}} 항공 지출 ${pc(F.airN)}이나 실질 ${pc(F.airR)} : 항공유 급등·공급석 감소 영향`,
+  27: `항공료((CPI ${pc(F.airCpi)}))는 항공유價((갤런당 약 2.3 → 최고 4.9달러)) 전가와 스피릿항공 운항 중단((5월))으로 급등, 해외여행 지출도 ${pc(F.abroadN)}로 둔화(('24.3Q ${pc(F.abroad24)}))`,
+  28: `호텔 ${pc(F.hotelN)}((기업 단체·고소득층 수요)), 외국인의 美 국내 지출은 ${F.forStreak}분기 연속 감소`,
+  29: `2Q 외국인 항공 입국 △6.1%((1,030만명, NTTO))로 방문객 감소, 美 거주자 해외여행 지출과의 격차는 전년 동기 ${eok(F.gapPrev)}억 → ${eok(F.gapNow)}억달러((연율))로 확대`,
+  30: `{{(문화예술)}} 관람 입장료 ${pc(F.adm)} 급증 : 월드컵·대형 투어·박스오피스 회복`,
+  31: `스포츠 관람((${pc(F.sport)}))은 월드컵((6/11~7/19)), 공연((${pc(F.live)}))은 스타디움 투어((라이브네이션 3Q 북미 관객 +13%)), 영화관((${pc(F.movie)}))은 흥행 회복((박스오피스 누계 +17.1%)) 영향`,
+  32: `스트리밍((${pc(F.stream)}, 실질 ${pc(F.streamR)}))은 넷플릭스((3월))·피콕·애플TV((8월)) 등 연쇄 요금 인상((1년간 +11.8%)) 영향, 유료 방송((케이블·위성))은 ${pc(F.cable)}로 감소 지속`,
+  33: `회원제 클럽·스포츠센터((${pc(F.club)}))는 단가 상승이 주도((라이프타임 회원당 매출 +12.0%))`,
+  35: `{{[뷰티]}} 화장품 지출 증가폭 확대, 미용 서비스는 두 자릿수 반등`,
   36: `화장품·향수 지출은 ${pc(F.cosN)}((실질 ${pc(F.cosR)}))로 ${F.cosUp}분기 연속 증가폭 확대, 미용 서비스는 ${ql(F.svcLowQ)} ${pc(F.svcLow)}에서 ${pc(F.svc)}로 반등`,
-  37: `3Q 미용실·이발소 ${pc(F.salon)}, 네일·스파 등 기타 미용 서비스 ${pc(F.othsvc)}, 다만 BEA 월간 잠정치로 추후 수정 가능`,
-  38: `업계 통계는 방문 고객 감소·단가 인상((상반기 평균 시술 단가 +3.04%)) 구조, 성장은 메디스파((매장 중위 매출 +19.2%))가 주도`,
-  39: `뷰티 제품은 프레스티지((+5%))·매스((+7%)) 동반 성장(Circana 1~9월), 韓 화장품 對美 수출은 상반기 +41.5%`,
+  37: `미용 서비스((미용실 ${pc(F.salon)}, 네일·스파 등 ${pc(F.othsvc)}))는 방문 고객 감소에도 단가 인상((상반기 시술 단가 +3.04%))과 메디스파((매장 중위 매출 +19.2%))가 견인, 다만 BEA 잠정치로 추후 수정 가능`,
+  38: `화장품은 스킨케어((프레스티지 +7%, 수량 두 자릿수 증가))·헤어((+7%))가 주도, 향수는 가격 인상((+5%)) 영향, 틱톡숍((건강·뷰티 판매 +84%)) 등 新채널 확산`,
+  39: `뷰티 제품은 프레스티지((+5%))·매스((+7%)) 동반 성장(Circana 1~9월), 韓 화장품 對美 수출은 관세((15%))에도 상반기 +41.5%`,
   40: `인구특성별 자료((가계지출조사))는 '${String(CY).slice(2)}년이 최신 : 고소득·45~54세 가구가 뷰티 지출 주도`,
   41: `'${String(CY).slice(2)}년 소득 5분위 가구의 뷰티 지출은 ${pc(F.ceInc[4])}((年 ${Math.round(F.ceTop).toLocaleString("en-US")}달러)), 1~3분위는 ${pc(Math.max(...F.ceInc.slice(0, 3)))}~${pc(Math.min(...F.ceInc.slice(0, 3)))}로 감소`,
   42: `연령별로는 45~54세((${pc(F.ceAge["45~54세"])}))·25~34세((${pc(F.ceAge["25~34세"])})) 증가, 35~44세((${pc(F.ceAge["35~44세"])}))·25세 미만((${pc(F.ceAge["25세 미만"])})) 감소`,
   45: `{{[패션]}} 의류·신발 지출 7%대 증가, 관세 전가로 가격 상승폭 확대`,
   47: `3Q 의류·신발 지출은 ${pc(F.appN)}((실질 ${pc(F.appR)})), 의류 물가는 ${ql(QY)} ${pc(F.appCpiPrev)} → ${ql(Q)} ${pc(F.appCpi)}로 상승 전환`,
-  48: `관세 전가에 따른 가격 상승에도 세금 환급·임금 증가가 수요 지지(NRF), 가격 영향 제외한 실질 지출도 ${pc(F.appR)} 증가`,
+  48: `가격 상승은 관세 전가 영향((이론적 인상 효과 : 남성 의류 +6.1%, 신발 +5.9%, 여성 의류 +5.3%, 연준)), 세금 환급((평균 +11.0%))·임금 증가가 수요 지지(NRF)해 실질 지출도 ${pc(F.appR)} 증가`,
   49: `남성((${pc(F.wear["남성 의류"])}))·아동((${pc(F.wear["아동 의류"])})) 의류가 여성((${pc(F.wear["여성 의류"])}))·신발((${pc(F.wear["신발"])}))을 상회, 보석·시계는 금값 상승으로 실질 ${pc(F.jewelR)}`,
-  50: `의류·액세서리점 소매판매는 3Q ${pc(F.rs.apparel.now)}, 10~11월 ${pc(F.rs.apparel.late)}로 의류 지출 증가율((${pc(F.appN)}))을 하회하며 둔화`,
+  50: `보석은 금값 상승으로 가볍고 낮은 캐럿 제품으로 이동((3Q 금 장신구 수요 물량 △18%, 금액 유지, WGC)), 의류·액세서리점 판매는 3Q ${pc(F.rs.apparel.now)} → 10~11월 ${pc(F.rs.apparel.late)}로 둔화`,
 };
 must(F.appN >= 7 && F.appN < 8 && F.pceN >= 6 && F.pceN < 7, "제목의 '7%대 · 6%대'");
 const BOX = [
   `가격 급등 속 저축 축소로 버티는 소비, 고소득층·체험·뷰티 등 선별적 성장 영역에 주목 要`,
   `실질소득 둔화·저축률 하락·연체 증가로 소비여력은 약화, 저소득층일수록 실질 지출 감소폭 확대`,
-  `{{(식생활)}} 내식은 가격 민감·물량 정체, 일반 식당((${pc(F.full)}))과 온라인 채널((${pc(F.rs.online.now)}))이 성장`,
+  `{{(식생활)}} 외식은 독립 식당·가성비 캐주얼다이닝 중심 반등, 내식은 물량 감소 속 냉동식품·PB·온라인((${pc(F.rs.online.now)}))이 성장`,
   `{{(여가)}} 월드컵·공연 등 체험 소비 급증((관람 ${pc(F.adm)})), 항공료 부담으로 여행 실수요는 정체`,
   `{{(뷰티/패션)}} 화장품((${pc(F.cosN)}))·미용 서비스((${pc(F.svc)})) 확대 지속, K뷰티 對美 수출 호조`,
+  // '27년 전망 : U.S. Bank(2026.12.1)·Deloitte(2026.12.18) 실질 소비 전망, 연준 점도표(2026.12.9, 중간값 4.6 → 목표 범위 상단 4.75)
+  `{{('27년 전망)}} 실질 소비 '26년 +2.5% → '27년 +2.3%((U.S. Bank·Deloitte))로 둔화 전망 : 고금리((연준 '27년 말 4.75% 전망))·고물가 부담, 자산가격 변동이 리스크`,
 ];
+const FROZEN = [
+  { like: 15, pageBreak: true, text: `{{[식생활 : 가공·냉동식품]}} 포장식품 부진 속 냉동식품은 수량 증가` },
+  { like: 16, text: `냉동식품 수량 7·8월 +0.2% → 9월 +1% : 전체 식음료((△0.1~△2.1%))와 대비` },
+  { like: 17, text: `9월 매출 69억달러((+3%, Circana)), 과일((수량 +10.7%))·채소((+4.6%))·스낵이 주도, 최대 품목인 조리식품((meals))은 7월 △2.1%·10월 △2.5%로 감소` },
+  { like: 17, text: `배경은 가계 부담에 따른 집밥 회귀와 조리 편의 : 수일에 한 번 이상 쓰는 소비자 35%(('19)) → 40%, 30%가 구매 확대 의향((AFFI, '25.10월))` },
+  { like: 19, text: `외식 대체형 '레스토랑 메뉴' 냉동식품 年 143억달러, 고단백 제품이 냉동 매출의 약 14%, 다인분 제품은 1인분 비용 20~30% 절감((Conagra, '25년))` },
+  { like: 16, text: `냉동 조리식품 물가 ${pc(pr["냉동 조리식품"])}((내식 ${pc(F.cpiHome)}, 외식 ${pc(F.cpiAway)})) : 가격 인상 제한` },
+  { like: 17, text: `냉동 조리식품·베이커리((${pc(pr["냉동 베이커리"])})) 물가 하락, 냉동 수산물((${pc(pr["냉동 수산물"])}))은 상승` },
+  { like: 17, text: `콘아그라 냉장·냉동 부문((6~8월)) 매출 △1.6%((가격/믹스 △1.5%, 물량 △0.1%)) : 냉동은 가격 탄력성이 커((2:1 수준)) 인상에 신중, 운송비 상승은 부담` },
+  { like: 19, text: `네슬레 3Q 북미 유기적 성장 +2.6%((스토퍼스·디조르노 등 냉동 개선)), 타이슨 조리식품 7~9월 물량 +7.4%((53주 회계연도 영향 포함))` },
+  { like: 16, text: `PB·K푸드 확대, 구매처는 전통 식료품점에서 대형마트·창고형으로 이동` },
+  { like: 17, text: `1~10월 판매 수량은 제조사 브랜드 △0.9% vs. PB +0.1%((PB 수량 점유율 23.7%)), 냉동 PB 매출은 최근 52주 +3%(PLMA·Circana)` },
+  { like: 17, text: `CJ 비비고 냉동김밥 美 매출 1~7월 +59%, 입점 매장 1,924 → 4,734곳((+145%)), CJ제일제당 3Q 미주 매출 +3%((만두·햇반 등 주력 제품 증가))` },
+  { like: 19, text: `'19년 대비 냉동식품 매출 : 대형마트 +25% 이상, 창고형 약 +14%, 전통 식료품점 약 △40%((AFFI·FMI, '25.9월까지 52주))` },
+  { table: 51, charts: [24, 25], captions: { "0,0": `냉동 조리식품 가격은 4년째 정체, 외식·내식과 격차 확대`, "2,0": `자료 : 노동통계국(BLS) 소비자물가(계절조정 前)` } },
+].map((x) => ({ after: 24, ...x }));
 const CAPTIONS = {
-  13: { "0,0": `실질 가처분소득 증가세 둔화`, "0,1": `소비는 명목 6%대, 실질 2%대 증가`, "2,0": `여가·의류는 실질 증가, 내식은 정체`, "2,1": `전 계층 실질 소매지출 감소, 저소득층 더 부진`, "4,0": `자료 : 美 경제분석국(BEA), 뉴욕 연준(계층별 소매지출 : 자동차·휘발유 제외)` },
+  13: { "0,0": `실질 가처분소득 증가세 둔화`, "0,1": `소비는 명목 6%대, 실질 2%대 증가`, "2,0": `여가·의류는 실질 증가, 내식은 정체`, "2,1": `전 계층 실질 소매지출 감소`, "4,0": `자료 : 美 경제분석국(BEA), 뉴욕 연준(계층별 소매지출 : 자동차·휘발유 제외)` },
   24: { "0,0": `외식 3Q 반등, 내식은 2%대 정체`, "0,1": `식음료 소매 실질 지출, 전 계층 감소`, "2,0": `쇠고기·수산물·커피 상승, 달걀 하락`, "2,1": `식료품점 부진, 온라인·외식 호조`, "4,0": `자료 : BEA, 뉴욕 연준, 노동통계국(BLS) 소비자물가, 센서스국 소매판매` },
   34: { "0,0": `여행 지출 증가는 가격 영향, 관람은 급증`, "0,1": `해외여행 지출과 외국인 지출의 격차 확대`, "2,0": `영화·스포츠·공연 모두 두 자릿수 증가`, "2,1": `3Q 공연·영화관 지출액 4년 내 최대`, "4,0": `자료 : BEA 개인소비지출(PCE, 계절조정 연율)` },
   43: { "0,0": `화장품 지출 증가폭 확대, 미용 서비스는 두 자릿수 증가로 반등`, "2,0": `'${String(CY).slice(2)}년 뷰티 지출은 고소득·45~54세 가구가 주도 ('${String(CY + 1).slice(2)}년 조사는 미발표)`, "4,0": `자료 : BEA; BLS 가계지출조사(CE, 가구당 연간 지출)` },
@@ -194,7 +220,7 @@ const CHARTS = {
   2: quarterly("개인소비지출(PCE) 증감율", [line("명목", (q) => gv("DPCERC", q), ORANGE), line("실질", (q) => gv("DPCERX", q), GREY)]),
   3: { title: `${ql(Q)} 주요 품목별 소비증감율`, unit: "(%, YoY)", cats: BASKET.map((x) => ({ "가정 내 식품": "내식", "주거·공공요금": "주거·공공", "여가 서비스": "여가서비스" })[x.it] ?? x.it), kind: "col", labelSize: 800, skip: 1, series: [{ name: "실질", values: BASKET.map((x) => r1(x.r)), color: "8497B0", labels: "all" }, { name: "명목", values: BASKET.map((x) => r1(x.n)), color: "F79646", labels: "all" }] },
   4: { title: "소득계층별 실질 소매지출 증감율", unit: "(%, YoY)", cats: EMO.map(ml), skip: 6, series: spreadLabels(INC.map((g, i) => ({ name: INC_KO[i], values: EMO.map((m) => r1(ehi.yoy("Retail Spending (real)", g, m))), color: [RED, GREY, BLUE][i], kind: "line", labels: "last", marker: false }))) },
-  5: { title: `소득계층별 식음료 소매지출 증감율`, unit: `(%, YoY, '${String(U.year).slice(2)}.${EHI_LABEL})`, cats: INC_KO, kind: "col", gap: 110, min: -5, max: 1, major: 1, series: [{ name: "명목", values: F.foodN.map(r1), color: "F79646", labels: "all" }, { name: "실질", values: F.foodR.map(r1), color: "4472C4", labels: "all" }] },
+  5: { title: `소득계층별 식음료 소매지출 증감율`, unit: `(%, YoY, ${EHI_LABEL})`, cats: INC_KO, kind: "col", gap: 110, min: -5, max: 1, major: 1, series: [{ name: "명목", values: F.foodN.map(r1), color: "F79646", labels: "all" }, { name: "실질", values: F.foodR.map(r1), color: "4472C4", labels: "all" }] },
   6: { ...quarterly("내/외식 소비증감율", [line("외식", (q) => gN(C.away, q), BLUE), line("내식(가정 내 식품)", (q) => gN(C.home, q), ORANGE), { name: "외식물가(2017=100, 우)", values: QS.map((q) => r1(qv(U.bea.byCode.get(C.away).priceCode, q))), color: "D9D9D9", kind: "col", axis: 2, labels: [0, QS.length - 1], fmt: "0", labelPos: "inBase", labelSize: 800 }]), min2: 100, max2: 160, hideAxis2: true, axis2Back: true, gap: 40, plot: { x: 0.09, y: 0.27, w: 0.84, h: 0.56 } },
   7: { title: `${ql(Q)} 식품 품목별 물가 상승률`, unit: "(%, YoY)", cats: FOODCPI.map((x) => x.ko), kind: "col", gap: 60, skip: 1, catSize: 750, labelSize: 750, series: [{ name: ql(QY), values: FOODCPI.map((x) => r1(x.prev)), color: LIGHT }, { name: ql(Q), values: FOODCPI.map((x) => r1(x.now)), color: GREEN, labels: "all" }] },
   8: quarterly("업태별 소매판매 증감율", [line("식료품점", (q) => fg(RS.grocery, q), GREEN), line("음식점·주점", (q) => fg(RS.dining, q), ORANGE), line("무점포(온라인 등)", (q) => fg(RS.online, q), BLUE)]),
@@ -217,10 +243,17 @@ const CHARTS = {
   23: { title: "실업률 및 시간당 임금 상승률", cats: M23.map(ml), skip: 12, axisFmt: "0.0", axis2Fmt: "0.0", min: 3, max: 5, major: 0.5, min2: 2, max2: 6, major2: 1, ...wide,
     series: [{ name: "실업률(%, 좌)", values: M23.map((m) => fm("UNRATE", m)), color: BLUE, kind: "line", marker: false, labels: "last", fmt: "0.0", labelPos: "t" }, { name: "민간 시간당 임금(%, YoY, 우)", values: M23.map((m) => r1(wageYoY(m))), color: GREEN, kind: "line", marker: false, axis: 2, labels: "last", fmt: "0.0", labelPos: "b" }] },
 };
+const MIDX = mo(`${U.year - 4}-01`, `${U.year}-${String(cpi.lastMo).padStart(2, "0")}`);
+const idx = (item) => { const base = cpiLong.monthly(item, U.year - 4, 1); return MIDX.map((m) => { const v = cpiLong.monthly(item, +m.slice(0, 4), +m.slice(5)); return Number.isFinite(v) ? r1((v / base) * 100) : NaN; }); };
+must(Number.isFinite(cpiLong.monthly("SEFT02", U.year - 4, 1)) && idx("SEFT02").at(-1) < idx("SAF11").at(-1) - 3 && idx("SAF11").at(-1) < idx("SEFV").at(-1) - 3, "지수 : 냉동 조리식품 < 내식 < 외식");
+CHARTS[24] = { title: "외식·내식·냉동 조리식품 물가지수", unit: `('${String(U.year - 4).slice(2)}.1=100)`, cats: MIDX.map(ml), skip: 12, axisFmt: "0", min: 95,
+  series: spreadLabels([["외식", "SEFV", BLUE], ["내식", "SAF11", ORANGE], ["냉동 조리식품", "SEFT02", TEAL]].map(([name, item, color]) => ({ name, values: idx(item), color, kind: "line", marker: false, labels: "last", fmt: "0" }))) };
+CHARTS[25] = { title: `${ql(Q)} 가공·냉동식품 물가 상승률`, unit: "(%, YoY)", cats: PROC.map((x) => x.ko), kind: "col", gap: 60, skip: 1, min: -4, max: 12, major: 4, catSize: 700, labelSize: 750, series: [{ name: ql(QY), values: PROC.map((x) => r1(x.prev)), color: LIGHT }, { name: ql(Q), values: PROC.map((x) => r1(x.now)), color: TEAL, labels: "all" }] };
 
 if (args.includes("--text")) {
   const plain = (s) => s.replace(/\{\{|\}\}|\(\(|\)\)|\^\^|\[\[fn\]\]/g, (m) => (m === "((" ? "(" : m === "))" ? ")" : ""));
   for (const [k, v] of Object.entries(TEXT)) console.log(String(k).padStart(2), plain(v));
+  console.log("-- 가공·냉동식품(끼워 넣는 쪽)"); FROZEN.forEach((v) => console.log("  ", v.text ? plain(v.text) : Object.values(v.captions).join(" | ")));
   console.log("-- 맺음 상자"); BOX.forEach((v) => console.log("  ", plain(v)));
   console.log("-- 그래프 제목 줄"); for (const [k, v] of Object.entries(CAPTIONS)) console.log(k, Object.values(v).join(" | "));
   console.log("-- 그래프"); for (const [n, c] of Object.entries(CHARTS)) console.log(String(n).padStart(2), c.title, c.unit ?? "", "|", c.series.map((s) => `${s.name}: ${s.values.length > 14 ? "… " + s.values.slice(-5).join(", ") : s.values.join(", ")}`).join(" / "));
@@ -230,6 +263,6 @@ if (args.includes("--text")) {
 // ───────────────────────── 4. 워드 파일 ─────────────────────────
 buildMonitorDocx({
   template: TEMPLATE, out: OUT, title: `’${Q.slice(2, 4)}.${Q.slice(5)}Q 美 소비동향 정기 모니터링`, text: { ...TEXT, 56: `[별첨 1] 美 경기 판단` }, keepColor: [4, 14, 56],
-  captions: CAPTIONS, box: BOX, charts: CHARTS, ticketBox: `${Q.slice(5)}Q 지출액(십억 달러, 연율)`,
+  captions: CAPTIONS, box: BOX, charts: CHARTS, insert: FROZEN, bodyPages: 6, font: "CJ ONLYONE 300", boxGrowPt: 46, ticketBox: `${Q.slice(5)}Q 지출액(십억 달러, 연율)`,
 });
 console.log(`${path.relative(ROOT, OUT)} · 그래프 ${Object.keys(CHARTS).length}개 · 문단 ${Object.keys(TEXT).length + 1}개`);
