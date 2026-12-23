@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { getConsumptionBrief } from "@/lib/consumption-brief";
-import type { ConsumptionBrief } from "@/lib/consumption-brief-types";
+import type { ConsumptionBrief, WeeklyReport } from "@/lib/consumption-brief-types";
 import { buildConsumptionReport } from "@/lib/docx-consumption";
 
 /**
@@ -35,6 +35,41 @@ async function loadBrief(request: NextRequest): Promise<ConsumptionBrief> {
   return getConsumptionBrief();
 }
 
+function docxResponse(bytes: Uint8Array, today: string): Response {
+  const stamp = today.slice(2).replaceAll("-", "");
+  const koreanName = `[미경연] 소비동향 모니터링 ${stamp}.docx`;
+  return new Response(bytes.slice().buffer as ArrayBuffer, {
+    headers: {
+      ...NO_STORE,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "Content-Disposition": `attachment; filename="${stamp}-consumption-report.docx"; filename*=UTF-8''${encodeURIComponent(koreanName)}`,
+      "Content-Length": String(bytes.byteLength),
+    },
+  });
+}
+
+const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/**
+ * 화면의 내려받기 단추가 쓰는 길 — 화면이 이미 받아 둔 그 주의 보고서 자료(report)를 받아 양식에 끼워 넣기만 한다.
+ * 자료를 다시 모으지 않아 1초 안에 끝난다.
+ */
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as { report?: WeeklyReport };
+    const report = body?.report;
+    if (!report || !report.lines || !Array.isArray(report.charts) || !Array.isArray(report.tiles)) {
+      return Response.json({ error: "보고서 자료가 없습니다. 화면을 새로 고친 뒤 다시 시도하세요." }, { status: 400, headers: NO_STORE });
+    }
+    const today = kstToday();
+    return docxResponse(await buildConsumptionReport(report, today), today);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "알 수 없는 오류";
+    console.warn("[consumption/docx] 생성 실패:", message);
+    return Response.json({ error: message }, { status: 502, headers: NO_STORE });
+  }
+}
+
 export async function GET(request: NextRequest) {
   let bytes: Uint8Array;
   let today: string;
@@ -45,7 +80,7 @@ export async function GET(request: NextRequest) {
     if (!report) {
       return Response.json({ error: "카드 이용금액(나우캐스트)을 받지 못해 보고서를 만들 수 없습니다. 잠시 뒤 다시 시도하세요." }, { status: 503, headers: NO_STORE });
     }
-    today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    today = kstToday();
     bytes = await buildConsumptionReport(report, today);
   } catch (error) {
     const message = error instanceof Error ? error.message : "알 수 없는 오류";
@@ -53,15 +88,5 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: message }, { status: 502, headers: NO_STORE });
   }
 
-  const stamp = today.slice(2).replaceAll("-", "");
-  const koreanName = `[미경연] 소비동향 모니터링 ${stamp}.docx`;
-
-  return new Response(bytes.slice().buffer as ArrayBuffer, {
-    headers: {
-      ...NO_STORE,
-      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "Content-Disposition": `attachment; filename="${stamp}-consumption-report.docx"; filename*=UTF-8''${encodeURIComponent(koreanName)}`,
-      "Content-Length": String(bytes.byteLength),
-    },
-  });
+  return docxResponse(bytes, today);
 }

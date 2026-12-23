@@ -13,6 +13,7 @@ import type {
   BriefTone,
   BriefView,
   ConsumptionBrief as BriefData,
+  WeeklyReport,
 } from "@/lib/consumption-brief-types";
 import { formatShortDate } from "@/lib/format";
 import { useNarrow } from "@/lib/useNarrow";
@@ -139,6 +140,54 @@ const MODE_LABEL: Record<BriefMode, string> = {
  * raw · onRaw · rawContent — 종이 안의 "브리핑 | 원자료" 전환 (사용자 지시, 2026-12-01: 가계동향조사의 "요약 | 원자료"와 같은 형태로).
  * 원자료 화면(표·그래프)은 ConsumptionPanel 이 만들어 rawContent 로 넘긴다. 원자료를 볼 때는 바로가기와 브리핑 본문을 빼고 그 자리에 놓는다.
  */
+/**
+ * "워드 파일로 내려받기 (보고서 1장)" — 화면이 이미 받아 둔 그 주의 보고서 자료를 서버에 보내 양식에 끼워 넣은 파일만 돌려받는다.
+ * 서버가 자료를 다시 모으지 않으므로 배포 서버의 시간 제한에 걸리지 않는다(2026-12-23: 주소로 바로 받는 방식은 배포 사이트에서 실패).
+ * 실패하면 서버가 알려 준 이유를 그대로 보여 준다.
+ */
+function WordDownload({ report, week }: { report: WeeklyReport | null; week: string | null }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = report
+        ? await fetch("/api/consumption/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ report }) })
+        : await fetch(`/api/consumption/docx${week ? `?week=${week}` : ""}`);
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error ?? `서버 응답 ${response.status}`);
+      }
+      const blob = await response.blob();
+      const now = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(2, 10).replaceAll("-", "");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `[미경연] 소비동향 모니터링 ${now}.docx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "알 수 없는 오류");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" onClick={download} disabled={busy} className="cb-print" title="주간 소비동향 보고서 1장을 워드 파일로 내려받습니다(요약 · 그래프 8개)">
+        <span aria-hidden>⬇</span> {busy ? "워드 파일 만드는 중…" : "워드 파일로 내려받기 (보고서 1장)"}
+      </button>
+      {error ? (
+        <span role="alert" className="text-[14px] font-bold text-[#c00000]">
+          내려받기 실패 : {error}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mode: BriefMode; raw?: boolean; onRaw?: (raw: boolean) => void; rawContent?: ReactNode }) {
   const { state, reload } = useBrief();
   const toggle = onRaw ? (
@@ -280,16 +329,7 @@ export function ConsumptionBrief({ mode, raw = false, onRaw, rawContent }: { mod
                   <span aria-hidden>⎙</span> 인쇄
                 </button>
                 {/* 주간 보고서 한 장(워드) — 주간 모니터링 탭의 "워드 파일로 내려받기"와 같은 방식. 양식은 documents/consumption-report-template.docx */}
-                {mode === "weekly" ? (
-                  <a
-                    href={`/api/consumption/docx${activeKey ? `?week=${activeKey}` : ""}`}
-                    download
-                    className="cb-print"
-                    title="주간 소비동향 보고서 1장을 워드 파일로 내려받습니다(요약 · 그래프 8개)"
-                  >
-                    <span aria-hidden>⬇</span> 워드 파일로 내려받기 (보고서 1장)
-                  </a>
-                ) : null}
+                {mode === "weekly" ? <WordDownload report={(activeKey ? data.reports?.[activeKey] : null) ?? data.report ?? null} week={activeKey} /> : null}
               </div>
             </header>
 
